@@ -35,6 +35,8 @@
         <div class="dropdown">
             <button type="button" class="menu-toggle" id="menu-toggle" aria-label="مێنیو" aria-expanded="false">&#9776;</button>
             <div class="dropdown-content">
+                <button type="button" id="menu-daily">وشەی ڕۆژانە</button>
+                <button type="button" id="menu-stats">ئامار</button>
                 <button type="button" id="menu-about">دەربارە</button>
                 <button type="button" id="menu-help">یارمەتی</button>
                 <button type="button" id="menu-level">ئاست</button>
@@ -55,11 +57,22 @@
                         <span class="card-side"></span>
                     </label>
                 </div>
+                <div class="keyswitch2">
+                    <h3 class="text3">کوێرەڕەنگی</h3>
+                    <label class="switch2">
+                        <input class="toggle2" type="checkbox" id="toggleColorblind" aria-label="ڕەنگی گونجاو بۆ کوێرەڕەنگی">
+                        <span class="slider2"></span>
+                        <span class="card-side"></span>
+                    </label>
+                </div>
             </div>
         </div>
 
         <h1 id="title">
-            <img src="img/logo.gif" alt="وشەساز">
+            <picture>
+                <source srcset="img/logo.webp" type="image/webp">
+                <img src="img/logo.gif" alt="وشەساز" width="110" height="55">
+            </picture>
         </h1>
     </header>
 
@@ -143,12 +156,33 @@
             </div>
         </div>
 
+        <div class="stats" role="dialog" aria-labelledby="stats-heading">
+            <button type="button" class="closebtn" id="stats-close" aria-label="داخستن">&times;</button>
+            <p class="level-heading" id="stats-heading">ئامار</p>
+            <div class="stats-grid">
+                <div><div class="stat-num" id="stat-played">٠</div><div class="stat-label">یاری کراو</div></div>
+                <div><div class="stat-num" id="stat-win">٠</div><div class="stat-label">% بردنەوە</div></div>
+                <div><div class="stat-num" id="stat-streak">٠</div><div class="stat-label">زنجیرەی ئێستا</div></div>
+                <div><div class="stat-num" id="stat-max">٠</div><div class="stat-label">باشترین زنجیرە</div></div>
+            </div>
+            <p class="stats-subheading">دابەشبوونی هەڵهێنانەکان</p>
+            <div id="stats-dist" class="stats-dist"></div>
+            <div id="stats-daily" class="stats-daily" hidden>
+                <div>
+                    <div class="stat-label">وشەی داهاتوو لە</div>
+                    <div class="stats-countdown" id="stats-countdown" dir="ltr"></div>
+                </div>
+                <button type="button" class="share-btn" id="share-btn">هاوبەشی پێ بکە</button>
+            </div>
+        </div>
+
         <div class="tip" id="tip" role="dialog" aria-labelledby="tip-heading">
             <button type="button" class="close" id="tip-close" aria-label="داخستن">x</button>
             <h2 id="tip-heading">وشەی نهێنی</h2>
             <p id="tip-text"></p>
         </div>
 
+        <p class="mode-label" id="mode-label"></p>
         <div class="tile" id="board"></div>
         <div class="message" role="status" aria-live="polite"></div>
 

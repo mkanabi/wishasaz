@@ -1,6 +1,6 @@
 // Offline support for Wishasaz.
 // Bump CACHE_VERSION whenever the list of core files changes.
-const CACHE_VERSION = 'wishasaz-v1';
+const CACHE_VERSION = 'wishasaz-v2';
 
 const CORE_FILES = [
 	'./',
@@ -9,7 +9,7 @@ const CORE_FILES = [
 	'script/app.js',
 	'manifest.json',
 	'fonts/ir_b.woff',
-	'img/logo.gif',
+	'img/logo.webp',
 	'img/tit.png',
 	'img/1.png',
 	'img/2.png',

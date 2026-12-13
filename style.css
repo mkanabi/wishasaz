@@ -559,6 +559,14 @@ span {
     text-align: right;
 }
 
+.keyswitch2 .text3 {
+    font-size: 18px;
+    padding-right: 10px;
+    padding-left: 0;
+    text-align: right;
+    white-space: nowrap
+}
+
 .keyswitch2 .text2 {
     font-size: 18px;
     /* Adjust font size for mobile */
@@ -1251,4 +1259,167 @@ input:checked+.slider:before {
 button:focus-visible {
     outline: 2px solid #b59f3a;
     outline-offset: 2px
+}
+
+/* Mode label above the board */
+.mode-label {
+    margin: 14px 0 0;
+    color: #8a9aa8;
+    font-size: 15px;
+    text-align: center
+}
+
+.mode-label + .tile {
+    margin-top: 8px
+}
+
+/* Stats dialog (same look as the level dialog) */
+.stats {
+    font-family: 'rudawregular2';
+    position: fixed;
+    display: none;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 90%;
+    max-width: 360px;
+    max-height: 90vh;
+    overflow-y: auto;
+    box-sizing: border-box;
+    background-color: #00192c;
+    color: #ffffff;
+    border: 1px solid black;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+    z-index: 9999;
+    text-align: center;
+    border-radius: 30px;
+    padding: 25px;
+    animation-duration: 0.5s;
+    animation-fill-mode: both;
+    animation-timing-function: ease-in-out
+}
+
+.stats.in {
+    display: block;
+    animation-name: popIn
+}
+
+.stats.out {
+    animation-name: popOut
+}
+
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    margin-bottom: 10px
+}
+
+.stat-num {
+    font-size: 30px;
+    line-height: 1.2
+}
+
+.stat-label {
+    font-size: 12px;
+    color: #c5ced6
+}
+
+.stats-subheading {
+    font-size: 16px;
+    margin: 18px 0 8px
+}
+
+.stats-dist {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 0 6px
+}
+
+.dist-row {
+    display: flex;
+    align-items: center;
+    gap: 6px
+}
+
+.dist-label {
+    width: 14px;
+    text-align: center
+}
+
+.dist-bar {
+    background-color: #3a3a3c;
+    color: #ffffff;
+    font-size: 14px;
+    text-align: left;
+    padding: 1px 8px;
+    box-sizing: border-box;
+    min-width: 24px
+}
+
+.dist-bar.current {
+    background-color: #538d4e
+}
+
+.stats-daily {
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    gap: 12px;
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid #2a3a48
+}
+
+.stats-daily[hidden] {
+    display: none
+}
+
+.stats-countdown {
+    font-size: 24px
+}
+
+.share-btn {
+    font-family: 'rudawregular2';
+    font-size: 18px;
+    color: #ffffff;
+    background-color: #538d4e;
+    border: none;
+    border-radius: 15px;
+    padding: 10px 20px;
+    cursor: pointer
+}
+
+.share-btn:hover {
+    background-color: #467a42
+}
+
+/* Colour-blind mode: orange = right place, blue = in the word */
+.colorblind .green,
+.colorblind .dist-bar.current,
+.colorblind .share-btn {
+    background-color: #f5793a !important;
+    border-color: #f5793a !important
+}
+
+.colorblind .yellow {
+    background-color: #85c0f9 !important;
+    border-color: #85c0f9 !important
+}
+
+/* Menu switches: label on the right, switch aligned on the left edge */
+.dropdown-content {
+    min-width: 190px
+}
+
+.keyswitch2 {
+    justify-content: space-between;
+    padding-left: 16px
+}
+
+.keyswitch2 .text,
+.keyswitch2 .text2,
+.keyswitch2 .text3 {
+    padding-left: 12px
 }

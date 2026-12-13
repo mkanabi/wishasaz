@@ -50,6 +50,23 @@ const MILESTONES = {
 
 const ORDINALS = ['یەکەم', 'دووەم', 'سێیەم', 'چوارەم', 'پێنجەم', 'شەشەم'];
 
+const TEXT = {
+	daily: 'وشەی ڕۆژانە',
+	freePlay: 'یاری ئازاد',
+	level: 'ئاستی',
+	copied: 'ئەنجامەکە کۆپی کرا',
+};
+
+// Daily puzzle: #1 is 13 Dec 2026 (player's local date). The daily word comes
+// from levels 1-4 in a fixed shuffled order. NOTE: editing those lists changes
+// the order, so only append new words to the END of dic/1-4.txt.
+const DAILY_EPOCH = Date.UTC(2026, 11, 13);
+const DAILY_LEVELS = ['1', '2', '3', '4'];
+const DAILY_SEED = 20261213;
+
+const KURDISH_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+const toKurdishDigits = (value) => String(value).replace(/\d/g, (d) => KURDISH_DIGITS[d]);
+
 /* ------------------------------------------------------------------ *
  * DOM references
  * ------------------------------------------------------------------ */
@@ -72,6 +89,9 @@ const menuToggle = $('#menu-toggle');
 const musicToggle = $('#toggleMusic');
 const sfxToggle = $('#toggleSfx');
 const keyboardToggle = $('#toggleButton');
+const colorblindToggle = $('#toggleColorblind');
+const statsModal = $('.stats');
+const modeLabel = $('#mode-label');
 const backgroundMusic = $('#background-music');
 const ratingInputs = document.querySelectorAll('input[name="star-radio"]');
 
@@ -220,11 +240,118 @@ function pickNewWord() {
 }
 
 /* ------------------------------------------------------------------ *
+ * Daily puzzle
+ * ------------------------------------------------------------------ */
+
+function todayIndex(now = new Date()) {
+	const localDate = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+	return Math.max(0, Math.round((localDate - DAILY_EPOCH) / 864e5));
+}
+
+function seededRandom(seed) {
+	// mulberry32
+	return () => {
+		seed = (seed + 0x6D2B79F5) | 0;
+		let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+		t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+}
+
+let dailyListPromise = null;
+
+function getDailyList() {
+	if (!dailyListPromise) {
+		dailyListPromise = Promise.all(DAILY_LEVELS.map(loadList)).then((lists) => {
+			const words = [...new Set(lists.flat())];
+			const random = seededRandom(DAILY_SEED);
+			for (let i = words.length - 1; i > 0; i--) {
+				const j = Math.floor(random() * (i + 1));
+				[words[i], words[j]] = [words[j], words[i]];
+			}
+			return words;
+		});
+		dailyListPromise.catch(() => { dailyListPromise = null; });
+	}
+	return dailyListPromise;
+}
+
+const getDailyWord = (day) => getDailyList().then((words) => words[day % words.length]);
+
+function loadDailyProgress(day) {
+	try {
+		const saved = JSON.parse(store.get('daily'));
+		if (saved && saved.day === day && Array.isArray(saved.guesses)) return saved;
+	} catch { /* corrupt or missing */ }
+	return { day, guesses: [], finished: false, won: false, hintUsed: false };
+}
+
+function saveDailyProgress() {
+	if (state.mode !== 'daily') return;
+	store.set('daily', JSON.stringify({
+		day: state.day,
+		guesses: state.submitted,
+		finished: state.isGameOver,
+		won: state.isGameWon,
+		hintUsed: state.hintUsed,
+	}));
+}
+
+/* ------------------------------------------------------------------ *
+ * Statistics
+ * ------------------------------------------------------------------ */
+
+const defaultStats = () => ({
+	played: 0,
+	wins: 0,
+	dist: Array(MAX_ROWS).fill(0),
+	streak: 0,
+	maxStreak: 0,
+	lastDailyWin: null,
+});
+
+function loadStats() {
+	try {
+		const saved = JSON.parse(store.get('stats'));
+		if (saved && Array.isArray(saved.dist) && saved.dist.length === MAX_ROWS) {
+			return { ...defaultStats(), ...saved };
+		}
+	} catch { /* corrupt or missing */ }
+	return defaultStats();
+}
+
+let lastResult = null; // { won, row } of the most recent finished game
+
+function recordGame(won, row, daily, day) {
+	const stats = loadStats();
+	stats.played++;
+	if (won) {
+		stats.wins++;
+		stats.dist[row]++;
+	}
+	if (daily) {
+		if (won) {
+			stats.streak = stats.lastDailyWin === day - 1 ? stats.streak + 1 : 1;
+			stats.lastDailyWin = day;
+			stats.maxStreak = Math.max(stats.maxStreak, stats.streak);
+		} else {
+			stats.streak = 0;
+		}
+	}
+	store.set('stats', JSON.stringify(stats));
+	lastResult = { won, row };
+}
+
+/* ------------------------------------------------------------------ *
  * Game state
  * ------------------------------------------------------------------ */
 
 const state = {
 	gameId: 0,
+	mode: 'free', // 'daily' | 'free'
+	day: 0,
+	submitted: [], // words guessed so far this game
+	hintUsed: false,
 	row: 0,
 	tile: 0,
 	guesses: [],
@@ -286,6 +413,8 @@ function resetBoardState() {
 	state.row = 0;
 	state.tile = 0;
 	state.guesses = Array.from({ length: MAX_ROWS }, () => Array(WORD_LENGTH).fill(''));
+	state.submitted = [];
+	state.hintUsed = false;
 	state.isGameOver = false;
 	state.isGameWon = false;
 	state.isChecking = false;
@@ -413,6 +542,7 @@ async function checkRow() {
 		}
 
 		const isWin = guess === word;
+		state.submitted.push(guess);
 		revealRow(state.row, scoreGuess(guess, word), isWin);
 
 		if (isWin) {
@@ -424,6 +554,7 @@ async function checkRow() {
 		} else {
 			finishGame(false, word);
 		}
+		saveDailyProgress();
 	} catch (error) {
 		console.error(error);
 		showMessage(MESSAGES.loadError);
@@ -434,6 +565,7 @@ async function checkRow() {
 
 function finishGame(won, word) {
 	incrementGameCounter();
+	recordGame(won, state.row, state.mode === 'daily', state.day);
 	state.isGameOver = true;
 	state.isGameWon = won;
 	inputEnabled = false;
@@ -441,9 +573,18 @@ function finishGame(won, word) {
 	control.style.pointerEvents = 'auto';
 	backgroundMusic.pause();
 
+	const isDaily = state.mode === 'daily';
 	const resultDiv = createResultDiv(won, word, state.row);
 	body.appendChild(resultDiv);
-	later(() => resultDiv.remove(), 7000);
+	let dismissed = false;
+	const dismiss = () => {
+		if (dismissed) return;
+		dismissed = true;
+		resultDiv.remove();
+		if (isDaily) showStats();
+	};
+	resultDiv.addEventListener('click', dismiss);
+	later(dismiss, 7000);
 
 	if (won) {
 		showMessage(MESSAGES.win);
@@ -487,7 +628,7 @@ function showEndButtons() {
 	const again = document.createElement('button');
 	again.type = 'button';
 	again.className = 'playagain';
-	again.textContent = 'دووبارە یاری بکە';
+	again.textContent = state.mode === 'daily' ? TEXT.freePlay : 'دووبارە یاری بکە';
 	again.addEventListener('click', () => newGame());
 
 	const meaning = document.createElement('button');
@@ -535,18 +676,87 @@ function clearBoard() {
 	control.replaceChildren();
 }
 
-function newGame({ fromLevelChange = false } = {}) {
+function updateModeLabel() {
+	modeLabel.textContent = state.mode === 'daily'
+		? `${TEXT.daily} #${toKurdishDigits(state.day + 1)}`
+		: `${TEXT.freePlay} · ${TEXT.level} ${toKurdishDigits(getSelectedLevel())}`;
+}
+
+// Paint an already-submitted guess without animation or sound (restoring a game).
+function paintRow(row, guess, word) {
+	const colors = scoreGuess(guess, word);
+	[...guess].forEach((letter, index) => {
+		const tile = getTile(row, index);
+		tile.textContent = letterToLabel(letter);
+		tile.setAttribute('data', letter);
+		tile.classList.add(colors[index]);
+		colorKey(letter, colors[index]);
+		state.guesses[row][index] = letter;
+	});
+}
+
+async function startDaily({ showFinished = true } = {}) {
+	closeDropdown();
 	clearPendingTimers();
 	resetBoardState();
 	clearBoard();
+	state.mode = 'daily';
+	state.day = todayIndex();
+	updateModeLabel();
+	game.classList.remove('disabled-div');
+
+	wordRequestId++; // cancel any pending free-play word
+	secretWord = null;
+	wordPromise = getDailyWord(state.day);
+	const gameId = state.gameId;
+	state.isChecking = true; // block typing until progress is restored
+	try {
+		const word = await wordPromise;
+		if (gameId !== state.gameId) return;
+		secretWord = word;
+
+		const progress = loadDailyProgress(state.day);
+		state.hintUsed = Boolean(progress.hintUsed);
+		progress.guesses.slice(0, MAX_ROWS).forEach((guess, row) => {
+			paintRow(row, guess, word);
+			state.submitted.push(guess);
+		});
+
+		if (progress.finished) {
+			state.isGameOver = true;
+			state.isGameWon = Boolean(progress.won);
+			state.row = Math.max(0, state.submitted.length - 1);
+			lastResult = { won: state.isGameWon, row: state.row };
+			game.classList.add('disabled-div');
+			showEndButtons();
+			if (showFinished) showStats();
+		} else {
+			state.row = state.submitted.length;
+		}
+	} catch (error) {
+		console.error(error);
+		showMessage(MESSAGES.loadError);
+	} finally {
+		if (gameId === state.gameId) state.isChecking = false;
+	}
+}
+
+function newGame({ fromLevelChange = false, silent = false } = {}) {
+	clearPendingTimers();
+	resetBoardState();
+	clearBoard();
+	state.mode = 'free';
+	updateModeLabel();
 	pickNewWord();
+
+	game.classList.remove('disabled-div');
+	if (silent) return;
 
 	animateLogo();
 	sounds.button();
 	sounds.again();
 	later(playBackgroundMusic, 1000);
 
-	game.classList.remove('disabled-div');
 	body.classList.remove('disabled-div');
 	inputEnabled = true;
 
@@ -641,6 +851,10 @@ function showTip() {
 	haptic();
 	if (state.row >= HINT_FROM_ROW && secretWord) {
 		sounds.tip();
+		if (!state.isGameOver) {
+			state.hintUsed = true;
+			saveDailyProgress();
+		}
 		const revealed = Math.min(state.row - 1, WORD_LENGTH);
 		const letters = [...secretWord];
 		tipText.textContent = letters.slice(0, revealed).join('') + '*'.repeat(WORD_LENGTH - revealed);
@@ -659,6 +873,120 @@ function hideTip() {
 	unlockGame();
 }
 
+/* ------------------------------------------------------------------ *
+ * Stats dialog and sharing
+ * ------------------------------------------------------------------ */
+
+let countdownTimer = null;
+
+function updateCountdown() {
+	const now = new Date();
+	const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+	const total = Math.max(0, Math.floor((midnight - now) / 1000));
+	const pad = (n) => String(n).padStart(2, '0');
+	const text = `${pad(Math.floor(total / 3600))}:${pad(Math.floor(total / 60) % 60)}:${pad(total % 60)}`;
+	$('#stats-countdown').textContent = toKurdishDigits(text);
+}
+
+function renderStats() {
+	const stats = loadStats();
+	const today = todayIndex();
+	const streak = stats.lastDailyWin !== null && stats.lastDailyWin >= today - 1 ? stats.streak : 0;
+	const winPercent = stats.played ? Math.round((stats.wins / stats.played) * 100) : 0;
+
+	$('#stat-played').textContent = toKurdishDigits(stats.played);
+	$('#stat-win').textContent = toKurdishDigits(winPercent);
+	$('#stat-streak').textContent = toKurdishDigits(streak);
+	$('#stat-max').textContent = toKurdishDigits(stats.maxStreak);
+
+	const max = Math.max(1, ...stats.dist);
+	const rows = stats.dist.map((count, row) => {
+		const line = document.createElement('div');
+		line.className = 'dist-row';
+		const label = document.createElement('div');
+		label.className = 'dist-label';
+		label.textContent = toKurdishDigits(row + 1);
+		const bar = document.createElement('div');
+		bar.className = 'dist-bar';
+		if (lastResult && lastResult.won && lastResult.row === row) bar.classList.add('current');
+		bar.style.width = `${Math.max(8, (count / max) * 100)}%`;
+		bar.textContent = toKurdishDigits(count);
+		line.append(label, bar);
+		return line;
+	});
+	$('#stats-dist').replaceChildren(...rows);
+
+	const daily = loadDailyProgress(today);
+	$('#stats-daily').hidden = !daily.finished;
+	if (daily.finished) updateCountdown();
+}
+
+function showStats() {
+	closeDropdown();
+	renderStats();
+	openModal(statsModal);
+	clearInterval(countdownTimer);
+	countdownTimer = setInterval(updateCountdown, 1000);
+}
+
+function hideStats() {
+	clearInterval(countdownTimer);
+	closeModal(statsModal);
+}
+
+async function buildShareText() {
+	const progress = loadDailyProgress(todayIndex());
+	if (!progress.finished) return null;
+	const word = await getDailyWord(progress.day);
+	const emoji = colorblindToggle.checked
+		? { green: '🟧', yellow: '🟦', grey: '⬛' }
+		: { green: '🟩', yellow: '🟨', grey: '⬛' };
+	// U+200F (right-to-left mark) keeps each row in the same order as the board.
+	const rows = progress.guesses.map((guess) => '\u200F' + scoreGuess(guess, word).map((c) => emoji[c]).join(''));
+	const score = progress.won ? toKurdishDigits(progress.guesses.length) : 'X';
+	const hint = progress.hintUsed ? ' 💡' : '';
+	const url = location.origin + location.pathname.replace(/index\.html$/, '');
+	return `وشەساز #${toKurdishDigits(progress.day + 1)} ${score}/${toKurdishDigits(MAX_ROWS)}${hint}\n\n${rows.join('\n')}\n\n${url}`;
+}
+
+function copyText(text) {
+	if (navigator.clipboard && window.isSecureContext) {
+		return navigator.clipboard.writeText(text);
+	}
+	const area = document.createElement('textarea');
+	area.value = text;
+	area.setAttribute('readonly', '');
+	area.style.position = 'fixed';
+	area.style.opacity = '0';
+	document.body.append(area);
+	area.select();
+	const ok = document.execCommand('copy');
+	area.remove();
+	return ok ? Promise.resolve() : Promise.reject(new Error('copy failed'));
+}
+
+async function shareResult() {
+	sounds.button();
+	const text = await buildShareText().catch(() => null);
+	if (!text) return;
+
+	const isTouch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+	if (navigator.share && isTouch) {
+		try {
+			await navigator.share({ text });
+			return;
+		} catch (error) {
+			if (error.name === 'AbortError') return; // user closed the share sheet
+		}
+	}
+	try {
+		await copyText(text);
+		showMessage(TEXT.copied);
+	} catch {
+		showMessage(text, 8000); // last resort: show it so it can be copied by hand
+	}
+}
+
 function closeDropdown() {
 	dropdown.classList.remove('show');
 	menuToggle.setAttribute('aria-expanded', 'false');
@@ -669,7 +997,7 @@ function closeDropdown() {
  * ------------------------------------------------------------------ */
 
 function initializeSettings() {
-	[musicToggle, sfxToggle].forEach((toggle) => {
+	[musicToggle, sfxToggle, colorblindToggle].forEach((toggle) => {
 		const saved = store.get(toggle.id);
 		if (saved !== null) toggle.checked = saved === 'true';
 	});
@@ -680,6 +1008,7 @@ function initializeSettings() {
 	});
 
 	applySfxSettings();
+	body.classList.toggle('colorblind', colorblindToggle.checked);
 }
 
 /* ------------------------------------------------------------------ *
@@ -700,6 +1029,16 @@ function bindEvents() {
 	$('#menu-about').addEventListener('click', () => { closeDropdown(); showAbout(); });
 	$('#menu-help').addEventListener('click', () => { closeDropdown(); showPopup(); });
 	$('#menu-level').addEventListener('click', () => { closeDropdown(); showLevel(); });
+	$('#menu-daily').addEventListener('click', () => { sounds.button(); startDaily(); });
+	$('#menu-stats').addEventListener('click', showStats);
+	$('#stats-close').addEventListener('click', hideStats);
+	$('#share-btn').addEventListener('click', shareResult);
+
+	colorblindToggle.addEventListener('change', () => {
+		sounds.click();
+		store.set(colorblindToggle.id, colorblindToggle.checked);
+		body.classList.toggle('colorblind', colorblindToggle.checked);
+	});
 
 	menuToggle.addEventListener('click', () => {
 		const open = dropdown.classList.toggle('show');
@@ -763,7 +1102,12 @@ function init() {
 	initializeSettings();
 	bindEvents();
 
-	pickNewWord();
+	// Start on today's daily word unless it is already done; then free play.
+	if (loadDailyProgress(todayIndex()).finished) {
+		newGame({ silent: true });
+	} else {
+		startDaily();
+	}
 	getDictionary().catch((error) => console.error(error)); // warm the cache
 
 	game.classList.remove('disabled-div');
