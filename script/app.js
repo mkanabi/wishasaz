@@ -1,1111 +1,782 @@
-const tileDisplay = document.querySelector('.tile');
-const keyboard = document.getElementById('key');
-const bs = document.getElementById('bs');
-const en = document.getElementById('en');
-const messageDisplay = document.querySelector('.message');
-const messageDisplay2 = document.querySelector('.remessage');
-const game = document.querySelector('.game');
-const cbut = document.querySelector('.cbut');
-const control = document.querySelector('.control');
-const level = document.querySelector('.level');
+'use strict';
 
-const fetchRandomWord = async () => {
-	const ratingInputs = document.querySelectorAll('input[name="star-radio"]');
-	let selectedRating = 1; // Default rating is 1
-  
-	// Find the selected rating
-	for (const input of ratingInputs) {
-	  if (input.checked) {
-		selectedRating = parseInt(input.value);
-		break;
-	  }
-	}
-	//(selectedRating);
-	const fileName = `${selectedRating}.txt`; // Construct the file name
-  
-	try {
-	  const response = await fetch(`dic/${fileName}`);
-	  const dictionaryText = await response.text();
-	  const dictionaryArray = dictionaryText.split('\n').filter(word => word.trim() !== '');
-  
-	  if (dictionaryArray.length > 0) {
-		const randomIndex = Math.floor(Math.random() * dictionaryArray.length);
-		const randomWord = dictionaryArray[randomIndex];
-		//(randomWord);
-		return {
-		  word: randomWord,
-		  details: ''
-		};
-	  } else {
-		throw new Error('Dictionary is empty.');
-	  }
-	} catch (error) {
-	  console.error(error);
-	}
-  };
-  
-  // Add event listener to rating inputs
-  const ratingInputs = document.querySelectorAll('input[name="star-radio"]');
-  for (const input of ratingInputs) {
-	input.addEventListener('change', async () => {
-		selectedRating = parseInt(input.value);
-		setChosenRating(selectedRating);
-		setTimeout(hideLevel, 500);
-	  try {
-		const { word: fetchedWord, details: fetchedDetails } = await fetchRandomWord();
-		word = fetchedWord;
-		details = fetchedDetails;
-	  } catch (error) {
-		console.error('Error fetching random word:', error.message);
-	  }
-	});
-  }
- 
-  
-  let word;
-  let details;
-  
-  (async () => {
-	try {
-	  const { word: fetchedWord, details: fetchedDetails } = await fetchRandomWord();
-	  word = fetchedWord;
-	  details = fetchedDetails;
-	} catch (error) {
-	  console.error('Error fetching random word:', error.message);
-	}
-  })();
-  
+/* ------------------------------------------------------------------ *
+ * Constants
+ * ------------------------------------------------------------------ */
 
+const WORD_LENGTH = 5;
+const MAX_ROWS = 6;
+const HINT_FROM_ROW = 2; // hints unlock after two guesses
+const FLIP_DELAY = 500;
 
-const keys = [
-	'پ',
-	'ۆ',
-	'ئ',
-	'ێ',
-	'ی',
-	'ت',
-	'ر',
-	'ڕ',
-	'ە',
-	'و',
-	'ق',
-	'ل',
-	'ڵ',
-	'ک',
-	'ژ',
-	'هـ',
-	'گ',
-	'غ',
-	'ف',
-	'د',
-	'س',
-	'ش',
-	'ا',
-	'م',
-	'ن',
-	'ب',
-	'ڤ',
-	'چ',
-	'ج',
-	'خ',
-	'ز',
-	'ح',
-	'خ',
+// On-screen keyboard, in display order. 'هـ' is shown for the letter 'ه'.
+const KEYS = [
+	'پ', 'ۆ', 'ئ', 'ێ', 'ی', 'ت', 'ر', 'ڕ', 'ە', 'و', 'ق',
+	'ل', 'ڵ', 'ک', 'ژ', 'هـ', 'گ', 'غ', 'ف', 'د', 'س', 'ش',
+	'ا', 'م', 'ن', 'ب', 'ڤ', 'چ', 'ج', 'خ', 'ز', 'ح', 'ع',
+];
 
-]
+const keyToLetter = (key) => (key === 'هـ' ? 'ه' : key);
+const letterToLabel = (letter) => (letter === 'ه' ? 'هـ' : letter);
 
-const guessRow = [
-	['', '', '', '', ''],
-	['', '', '', '', ''],
-	['', '', '', '', ''],
-	['', '', '', '', ''],
-	['', '', '', '', ''],
-	['', '', '', '', '']
-]
+const VALID_LETTERS = new Set(KEYS.map(keyToLetter));
 
-let currentRow = 0;
-let currentTile = 0;
-let isGameOver = false;
-let isGameWon = false;
-let keyboardInput = false;
-let rowDone = true;
+// Look-alike characters typed by Arabic/Persian keyboard layouts.
+const CHAR_NORMALIZATION = {
+	'ھ': 'ه', // U+06BE heh doachashmee
+	'ي': 'ی', // Arabic yeh
+	'ى': 'ی', // alef maksura
+	'ك': 'ک', // Arabic kaf
+};
 
-guessRow.forEach((guessRow, guessRowIndex) => {
-	const rowElement = document.createElement('div');
-	rowElement.setAttribute('id', 'guessRow' + guessRowIndex);
+const normalizeChar = (ch) => CHAR_NORMALIZATION[ch] || ch;
+const normalizeWord = (word) => [...word.trim().replace(/ـ/g, '')].map(normalizeChar).join('');
 
-	guessRow.forEach((guess, guessIndex) => {
-		const tileElement = document.createElement('div');
-		tileElement.setAttribute('id', 'guessRow-' + guessRowIndex + '-tile-' + guessIndex);
-		tileElement.classList.add('tile');
-		rowElement.append(tileElement);
-	});
-	tileDisplay.append(rowElement);
-});
+const MESSAGES = {
+	notInDictionary: 'ئەم وشەیە لە فەرهەنگدا نییە',
+	tryAnother: 'وشەیەکی تر هەڵبژێرە',
+	win: 'نایابە',
+	loadError: 'نەتوانرا وشەکان باربکرێن، تکایە پەڕەکە نوێ بکەرەوە',
+	noTipYet: 'لەدوای دوو هەوڵدان، دەتوانی بیرۆکەیەک لەسەر وشەکە وەربگری چەند پیتێکی یەکەمی وشەکە دەبینیت بەپێی ژمارەی هەوڵدانەکانت',
+};
 
-keys.forEach(function(key) {
-	const buttonElement = document.createElement('button');
-	buttonElement.textContent = key;
-	buttonElement.setAttribute('id', key);
-	buttonElement.addEventListener('click', () => handleClick(key));
-	keyboard.append(buttonElement);
-});
+const MILESTONES = {
+	2: 'سێیەم یاری! بەهیوای بەختێکی باش',
+	8: 'هەشتەم یاری! زۆر سوپاس!',
+	50: 'پیرۆزە! زیاتر لە پەنجا یاریت تەواو کرد!',
+	100: 'پیرۆزە!زیاتر لە سەد یاریت تەواو کرد!',
+	500: 'پیرۆزە!زیاتر لە پێنچ سەد یاریت تەواو کرد!',
+};
 
-// Check if vibration is supported
-if ('vibrate' in navigator) {
-  // Function to trigger haptic feedback
-  function triggerHapticFeedback() {
-    // Vibrate for 100 milliseconds
-    navigator.vibrate(50);
-  }
-} else if ('TapticEngine' in window) {
-  // Function to trigger haptic feedback using TapticEngine API
-  function triggerHapticFeedback() {
-    window.TapticEngine.impact();
-  }
-} else {
-  // Fallback for devices that do not support haptic feedback
-  function triggerHapticFeedback() {
-    // Implement an alternative feedback mechanism, such as visual or auditory cues
-    // This can be a simple animation, a sound effect, or any other feedback method suitable for your application
-  }
+const ORDINALS = ['یەکەم', 'دووەم', 'سێیەم', 'چوارەم', 'پێنجەم', 'شەشەم'];
+
+/* ------------------------------------------------------------------ *
+ * DOM references
+ * ------------------------------------------------------------------ */
+
+const $ = (selector) => document.querySelector(selector);
+
+const body = document.body;
+const game = $('.game');
+const board = $('#board');
+const keyboard = $('#key');
+const messageDisplay = $('.message');
+const control = $('.control');
+const popup = $('.popup');
+const about = $('.about');
+const level = $('.level');
+const tip = $('#tip');
+const tipText = $('#tip-text');
+const dropdown = $('.dropdown');
+const menuToggle = $('#menu-toggle');
+const musicToggle = $('#toggleMusic');
+const sfxToggle = $('#toggleSfx');
+const keyboardToggle = $('#toggleButton');
+const backgroundMusic = $('#background-music');
+const ratingInputs = document.querySelectorAll('input[name="star-radio"]');
+
+/* ------------------------------------------------------------------ *
+ * Persistent storage (localStorage, migrating old cookies)
+ * ------------------------------------------------------------------ */
+
+function readCookie(name) {
+	const match = document.cookie.split('; ').find((c) => c.startsWith(name + '='));
+	return match ? decodeURIComponent(match.slice(name.length + 1)) : null;
 }
 
-
-const handleClick = (key) => {
-	playButtonSound()	
-	triggerHapticFeedback();
-	if (keyboardInput === false) {
-		return;
-	}
-	if (key === 'هـ') {
-		addLetter('ه', true);
-	} else {
-		addLetter(key);
-	}
-
-
+function writeCookie(name, value, days = 365) {
+	const expires = new Date(Date.now() + days * 864e5).toUTCString();
+	document.cookie = `${name}=${encodeURIComponent(value)}; expires=${expires}; path=/; SameSite=Lax`;
 }
 
-const validLetters = ['ا', 'ب', 'پ', 'ت', 'ج', 'چ', 'خ', 'د', 'ر', 'ڕ', 'ز', 'ژ', 'س', 'ش', 'غ', 'ف', 'ڤ', 'ق', 'ک', 'گ', 'ل', 'ڵ', 'م', 'ن', 'ه', 'و', 'ۆ', 'ی', 'ێ', 'ئ', 'ە', 'ح', 'خ'];
+function deleteCookie(name) {
+	document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
+}
 
-const addLetter = (key, isKeyboardInput = false) => {
-
-
-	if (isGameOver) {
-		return; // Exit the function if the game is over
-	}
-	if (currentTile < 5 && currentRow < 6 && validLetters.includes(key)) {
-		const tile = document.getElementById('guessRow-' + currentRow + '-tile-' + currentTile);
-		if (key === 'ه') {
-			tile.textContent = 'هـ';
-		} else {
-			tile.textContent = key;
+const store = {
+	get(key) {
+		try {
+			const value = localStorage.getItem(key);
+			if (value !== null) return value;
+			const legacy = readCookie(key);
+			if (legacy !== null) {
+				localStorage.setItem(key, legacy);
+				deleteCookie(key);
+			}
+			return legacy;
+		} catch {
+			return readCookie(key); // storage blocked: fall back to cookies
 		}
-		guessRow[currentRow][currentTile] = key;
-		tile.setAttribute('data', key);
-		currentTile++;
-	}
-	
+	},
+	set(key, value) {
+		try {
+			localStorage.setItem(key, String(value));
+		} catch {
+			writeCookie(key, String(value));
+		}
+	},
 };
 
-let enterPressed = false;
+const getGameCounter = () => parseInt(store.get('gameCounter'), 10) || 0;
+const incrementGameCounter = () => store.set('gameCounter', getGameCounter() + 1);
 
-const handleKeyPress = (event) => {
-  if (keyboardInput === false) {
-    return;
-  }
+/* ------------------------------------------------------------------ *
+ * Audio and haptics
+ * ------------------------------------------------------------------ */
 
-  const key = event.key;
-
-  if (key === 'Enter') {
-    if (enterPressed) {
-      event.preventDefault(); // Prevent Enter key from performing its default action
-      return;
-    }
-    enterPressed = true;
-    checkRow();
-  } else if (key === 'Backspace') {
-    if (enterPressed) {
-      event.preventDefault(); // Prevent Backspace key from performing its default action
-      return;
-    }
-    deleteLetter();
-  } else {
-    addLetter(key, true);
-  }
-};
-
-// Reset enterPressed flag when key is released
-document.addEventListener('keyup', (event) => {
-  if (event.key === 'Enter') {
-    enterPressed = false;
-  }
-});
-
-
-
-document.addEventListener('keydown', handleKeyPress);
-
-
-const deleteLetter = () => {
-	triggerHapticFeedback();
-	playButtonSound()
-
-	if (isGameOver) {
-		return; // Exit the function if the game is over
-	}
-	if (currentTile > 0) {
-		currentTile--
-		const tile = document.getElementById('guessRow-' + currentRow + '-tile-' + currentTile);
-		tile.textContent = '';
-		guessRow[currentRow][currentTile] = '';
-		tile.setAttribute('data', '');
-	}
-};
-
-function disableKeyboardInput(event) {
-	event.preventDefault();
+function playSound(id, volume) {
+	const audio = document.getElementById(id);
+	if (!audio) return;
+	if (volume !== undefined) audio.volume = volume;
+	audio.currentTime = 0;
+	const playing = audio.play();
+	if (playing) playing.catch(() => { /* autoplay blocked or muted: ignore */ });
 }
 
-// Add event listener to disable keyboard input
-
-const checkRow = async () => {
-	playButtonSound()
-
-	if (rowDone === true) {
-		rowDone = false;
-
-		triggerHapticFeedback()
-		const guess = guessRow[currentRow].join('');
-		const trimmedGuess = guess.trim();
-		const trimmedWord = word.trim();
-
-		if (currentTile > 4) {
-			const existsInDictionary = await checkWordInDictionary(guess);
-			//(existsInDictionary);
-			if (existsInDictionary) {
-				//('guess is === ' + guess)
-				//('word is === ' + word)
-				//(trimmedWord === trimmedGuess)
-				if (trimmedWord === trimmedGuess) {
-					incrementGameCounter();
-						flipTile()
-						showMessage('نایابە')
-						//('word is correct')
-										isGameOver = true;
-										isGameWon = true;
-										const winnerDiv = createWinnerDiv(currentRow);
-										document.body.appendChild(winnerDiv);
-										setTimeout(playSuccessSound, 200);
-										game.classList.add('disabled-div');
-										keyboardInput = false;
-										control.style.pointerEvents = 'all';
-										const winner= document.querySelector('.winner');
-										setTimeout(() => {
-											winner.remove();
-										}, 6000);
-									} else if (currentRow < 5) {
-										flipTile();
-										currentRow++;
-										currentTile = 0;
-										showMessage('وشەیەکی تر هەڵبژێرە');
-									} else if (currentRow <= 5) {
-										incrementGameCounter();
-										flipTile();
-										const loserDiv = createLoserDiv();
-										document.body.appendChild(loserDiv);
-										game.classList.add('disabled-div');
-										playLoseSound();
-										keyboardInput = false;
-										setTimeout(playLoseSound, 1000);
-										backgroundMusic.pause();
-										control.style.pointerEvents = 'all';
-										const loser = document.querySelector('.loser');
-										const winner= document.querySelector('.winner');
-
-										setTimeout(() => {
-											winner.remove();
-										}, 6000);
-					
-									}
-					
-								} else {
-									showMessage('ئەم وشەیە لە فەرهەنگدا نییە');
-					
-								}
-					
-							}
-						}
-						rowDone = true
-					
-					}
-
-				
-
-
-for (const input of ratingInputs) {
-	input.addEventListener('change', () => {
-	  refreshPage();
-	});}
-
-
-let isDisplayingMessage = false;
-const showMessage = (message) => {
-	if (isDisplayingMessage) {
-		return; // Exit the function if a message is currently being displayed
-	}
-
-	isDisplayingMessage = true;
-
-
-	const messageElement = document.createElement('p');
-	messageElement.textContent = message;
-	messageElement.style.color = 'white'; // Set the text color to black (or any other desired color)
-	messageElement.style.fontSize = 'px'; // Set the font size (adjust as needed)
-
-	messageDisplay.append(messageElement);
-
-	setTimeout(() => {
-		messageDisplay.removeChild(messageElement);
-		isDisplayingMessage = false;
-	}, 2000);
+const sounds = {
+	success: () => playSound('success-audio'),
+	lose: () => playSound('lose-audio'),
+	flip: () => playSound('flip-audio', 0.1),
+	green: () => playSound('green-audio', 0.05),
+	again: () => playSound('again-audio', 0.2),
+	click: () => playSound('click-audio', 0.08),
+	button: () => playSound('button-audio', 0.08),
+	tip: () => playSound('tip-audio', 0.1),
+	noTip: () => playSound('notip-audio', 0.1),
 };
 
+function playBackgroundMusic() {
+	if (!musicToggle.checked) return;
+	backgroundMusic.muted = false;
+	backgroundMusic.volume = 0.15;
+	const playing = backgroundMusic.play();
+	if (playing) playing.catch(() => {});
+}
 
-const addColorToKey = (letter, color) => {
-	
-	//(letter);
-	if (letter === 'ه') {
-		const additionalKey = document.getElementById('هـ');
-		additionalKey.classList.add(color);
-	  }else{
-		const key = document.getElementById(letter);
-		//(key);
-		key.classList.add(color);
+function applySfxSettings() {
+	document.querySelectorAll('audio').forEach((audio) => {
+		if (audio !== backgroundMusic) audio.muted = !sfxToggle.checked;
+	});
+}
+
+function haptic() {
+	if (navigator.vibrate) {
+		navigator.vibrate(50);
+	} else if (window.TapticEngine) {
+		window.TapticEngine.impact();
 	}
-	
-	
+}
 
-  };
-  
+/* ------------------------------------------------------------------ *
+ * Word lists
+ * ------------------------------------------------------------------ */
 
-const flipTile = () => {
-	const rowTiles = document.querySelector('#guessRow' + currentRow).childNodes;
-	let checkWord = word;
-	const guess = [];
+const listCache = new Map();
 
-	rowTiles.forEach(tile => {
-		guess.push({
-		  letter: tile.getAttribute('data'),
-		  color: 'grey'
+function loadList(name) {
+	if (!listCache.has(name)) {
+		const request = fetch(`dic/${name}.txt`)
+			.then((response) => {
+				if (!response.ok) throw new Error(`Failed to load dic/${name}.txt (${response.status})`);
+				return response.text();
+			})
+			.then((text) => text.split(/\r?\n/).map(normalizeWord).filter((w) => w.length === WORD_LENGTH));
+		request.catch(() => listCache.delete(name)); // allow a retry later
+		listCache.set(name, request);
+	}
+	return listCache.get(name);
+}
+
+let dictionaryPromise = null;
+
+function getDictionary() {
+	if (!dictionaryPromise) {
+		dictionaryPromise = loadList('dictionary').then((words) => new Set(words));
+		dictionaryPromise.catch(() => { dictionaryPromise = null; });
+	}
+	return dictionaryPromise;
+}
+
+function getSelectedLevel() {
+	const checked = document.querySelector('input[name="star-radio"]:checked');
+	return checked ? checked.value : '1';
+}
+
+let secretWord = null;
+let wordPromise = null;
+let wordRequestId = 0;
+
+function pickNewWord() {
+	const requestId = ++wordRequestId;
+	secretWord = null;
+	wordPromise = loadList(getSelectedLevel()).then((words) => {
+		if (words.length === 0) throw new Error('Word list is empty');
+		const word = words[Math.floor(Math.random() * words.length)];
+		if (requestId === wordRequestId) secretWord = word;
+		return word;
+	});
+	wordPromise.catch((error) => console.error('Error fetching random word:', error));
+	return wordPromise;
+}
+
+/* ------------------------------------------------------------------ *
+ * Game state
+ * ------------------------------------------------------------------ */
+
+const state = {
+	gameId: 0,
+	row: 0,
+	tile: 0,
+	guesses: [],
+	isGameOver: false,
+	isGameWon: false,
+	isChecking: false,
+};
+
+let inputEnabled = false;
+const pendingTimers = new Set();
+
+function later(fn, ms) {
+	const id = setTimeout(() => {
+		pendingTimers.delete(id);
+		fn();
+	}, ms);
+	pendingTimers.add(id);
+	return id;
+}
+
+function clearPendingTimers() {
+	pendingTimers.forEach(clearTimeout);
+	pendingTimers.clear();
+}
+
+const getTile = (row, index) => document.getElementById(`guessRow-${row}-tile-${index}`);
+
+function buildBoard() {
+	for (let row = 0; row < MAX_ROWS; row++) {
+		const rowElement = document.createElement('div');
+		rowElement.id = 'guessRow' + row;
+		for (let index = 0; index < WORD_LENGTH; index++) {
+			const tile = document.createElement('div');
+			tile.id = `guessRow-${row}-tile-${index}`;
+			tile.classList.add('tile');
+			rowElement.append(tile);
+		}
+		board.append(rowElement);
+	}
+}
+
+function buildKeyboard() {
+	KEYS.forEach((key) => {
+		const button = document.createElement('button');
+		button.type = 'button';
+		button.textContent = key;
+		button.dataset.letter = keyToLetter(key);
+		button.addEventListener('click', () => {
+			sounds.button();
+			haptic();
+			if (inputEnabled) addLetter(keyToLetter(key));
 		});
-	  });
-	  
-	  guess.forEach((guess, index) => {
-		if (guess.letter === word[index]) {
-		  guess.color = 'green';
-		  checkWord = checkWord.substring(0, index) + checkWord.substring(index + 1);
+		keyboard.append(button);
+	});
+}
+
+function resetBoardState() {
+	state.gameId++;
+	state.row = 0;
+	state.tile = 0;
+	state.guesses = Array.from({ length: MAX_ROWS }, () => Array(WORD_LENGTH).fill(''));
+	state.isGameOver = false;
+	state.isGameWon = false;
+	state.isChecking = false;
+}
+
+/* ------------------------------------------------------------------ *
+ * Input
+ * ------------------------------------------------------------------ */
+
+function addLetter(letter) {
+	if (state.isGameOver || state.isChecking) return;
+	letter = normalizeChar(letter);
+	if (!VALID_LETTERS.has(letter)) return;
+	if (state.tile >= WORD_LENGTH || state.row >= MAX_ROWS) return;
+
+	const tile = getTile(state.row, state.tile);
+	tile.textContent = letterToLabel(letter);
+	tile.setAttribute('data', letter);
+	state.guesses[state.row][state.tile] = letter;
+	state.tile++;
+}
+
+function deleteLetter() {
+	haptic();
+	sounds.button();
+	if (state.isGameOver || state.isChecking || state.tile === 0) return;
+
+	state.tile--;
+	const tile = getTile(state.row, state.tile);
+	tile.textContent = '';
+	tile.setAttribute('data', '');
+	state.guesses[state.row][state.tile] = '';
+}
+
+function handleKeyDown(event) {
+	if (event.ctrlKey || event.metaKey || event.altKey) return;
+
+	if (event.key === 'Enter') {
+		if (!inputEnabled) return; // let Enter activate buttons in open dialogs
+		// Stops a focused button from also being "clicked" by Enter.
+		event.preventDefault();
+		if (event.repeat) return;
+		checkRow();
+	} else if (event.key === 'Backspace') {
+		if (!inputEnabled) return;
+		event.preventDefault();
+		deleteLetter();
+	} else if (inputEnabled && event.key.length === 1) {
+		addLetter(event.key);
+	}
+}
+
+/* ------------------------------------------------------------------ *
+ * Scoring and reveal
+ * ------------------------------------------------------------------ */
+
+// Wordle-style scoring that handles repeated letters correctly.
+function scoreGuess(guess, word) {
+	const guessLetters = [...guess];
+	const wordLetters = [...word];
+	const colors = Array(WORD_LENGTH).fill('grey');
+	const remaining = {};
+
+	wordLetters.forEach((letter, i) => {
+		if (guessLetters[i] === letter) {
+			colors[i] = 'green';
+		} else {
+			remaining[letter] = (remaining[letter] || 0) + 1;
 		}
-	  });
-	  
-	  guess.forEach((guess, index) => {
-		if (guess.color === 'grey' && checkWord.includes(guess.letter)) {
-		  const wordIndex = checkWord.indexOf(guess.letter);
-		  if (wordIndex === index) {
-			guess.color = 'green';
-		  } else {
-			guess.color = 'yellow';
-		  }
-		  checkWord = checkWord.substring(0, wordIndex) + checkWord.substring(wordIndex + 1);
-		}
-	  });
-	  
-
-
-var greened = 0;
-
-	rowTiles.forEach((tile, index) => {
-		setTimeout(() => {
-			setTimeout(playFlipSound(), 200);
-			tile.classList.add('flip');
-			tile.classList.add(guess[index].color);
-			addColorToKey(guess[index].letter, guess[index].color);
-			if(guess[index].color == 'green'&&isGameWon == false){
-				playGreenSound();}			
-
-		}, 500 * index);
-
 	});
 
-};
+	guessLetters.forEach((letter, i) => {
+		if (colors[i] !== 'green' && remaining[letter] > 0) {
+			colors[i] = 'yellow';
+			remaining[letter]--;
+		}
+	});
 
-const checkWordInDictionary = async (word) => {
-	const response = await fetch('dic/dictionary.txt');
-	const dictionaryText = await response.text();
-	const dictionaryArray = dictionaryText.split('\n');
-	return dictionaryArray.includes(word);
-};
+	return colors;
+}
 
+const COLOR_RANK = { grey: 1, yellow: 2, green: 3 };
 
-window.onload = function() {
-	initializeToggleStates();
-	
-};
+function colorKey(letter, color) {
+	const button = keyboard.querySelector(`[data-letter="${letter}"]`);
+	if (!button) return;
+	const current = button.dataset.state;
+	if (current && COLOR_RANK[current] >= COLOR_RANK[color]) return; // never downgrade
+	button.classList.remove('grey', 'yellow', 'green');
+	button.classList.add(color);
+	button.dataset.state = color;
+}
 
-// Function to hide the pop-up
-document.addEventListener('DOMContentLoaded', function() {
-    var btn = document.querySelector('.btn');
-    btn.addEventListener('click', hidePopup);
-  });
+function revealRow(row, colors, isWinningRow) {
+	colors.forEach((color, index) => {
+		later(() => {
+			const tile = getTile(row, index);
+			sounds.flip();
+			tile.classList.add('flip', color);
+			colorKey(tile.getAttribute('data'), color);
+			if (color === 'green' && !isWinningRow) sounds.green();
+		}, FLIP_DELAY * index);
+	});
+}
 
-  
+/* ------------------------------------------------------------------ *
+ * Turn handling
+ * ------------------------------------------------------------------ */
 
-  function hidePopup() {
+async function checkRow() {
+	sounds.button();
+	haptic();
+	if (state.isGameOver || state.isChecking || state.tile < WORD_LENGTH) return;
+
+	state.isChecking = true;
+	const gameId = state.gameId;
+	try {
+		const [word, dictionary] = await Promise.all([wordPromise, getDictionary()]);
+		if (gameId !== state.gameId) return; // a new game started meanwhile
+
+		const guess = state.guesses[state.row].join('');
+		if (!dictionary.has(guess)) {
+			showMessage(MESSAGES.notInDictionary);
+			return;
+		}
+
+		const isWin = guess === word;
+		revealRow(state.row, scoreGuess(guess, word), isWin);
+
+		if (isWin) {
+			finishGame(true, word);
+		} else if (state.row < MAX_ROWS - 1) {
+			state.row++;
+			state.tile = 0;
+			showMessage(MESSAGES.tryAnother);
+		} else {
+			finishGame(false, word);
+		}
+	} catch (error) {
+		console.error(error);
+		showMessage(MESSAGES.loadError);
+	} finally {
+		if (gameId === state.gameId) state.isChecking = false;
+	}
+}
+
+function finishGame(won, word) {
+	incrementGameCounter();
+	state.isGameOver = true;
+	state.isGameWon = won;
+	inputEnabled = false;
+	game.classList.add('disabled-div');
+	control.style.pointerEvents = 'auto';
+	backgroundMusic.pause();
+
+	const resultDiv = createResultDiv(won, word, state.row);
+	body.appendChild(resultDiv);
+	later(() => resultDiv.remove(), 7000);
+
+	if (won) {
+		showMessage(MESSAGES.win);
+		later(sounds.success, 200);
+	} else {
+		sounds.lose();
+		later(sounds.lose, 1000);
+	}
+
+	later(showEndButtons, 2500);
+}
+
+function createResultDiv(won, word, row) {
+	const div = document.createElement('div');
+	div.classList.add('winner');
+
+	const header = document.createElement('h3');
+	const bold = (text) => {
+		const span = document.createElement('span');
+		span.classList.add('bold');
+		span.textContent = text;
+		return span;
+	};
+
+	if (won) {
+		header.append(
+			'پیرۆزە! توانیت بە ', bold(ORDINALS[row] || String(row + 1)),
+			' هەڵهێنان براوە بیت! وشەکە بریتیی بوو لە ', bold(word),
+		);
+	} else {
+		header.append('یارییەکە کۆتایی هات وشەکە بریتی بوو لە ', bold(word));
+	}
+
+	div.appendChild(header);
+	return div;
+}
+
+function showEndButtons() {
+	control.replaceChildren();
+
+	const again = document.createElement('button');
+	again.type = 'button';
+	again.className = 'playagain';
+	again.textContent = 'دووبارە یاری بکە';
+	again.addEventListener('click', () => newGame());
+
+	const meaning = document.createElement('button');
+	meaning.type = 'button';
+	meaning.className = 'seemeaning';
+	meaning.textContent = 'مانای وشەکە ببینە';
+	meaning.addEventListener('click', seeMeaning);
+
+	control.append(again, meaning);
+	control.style.pointerEvents = 'auto';
+}
+
+function seeMeaning() {
+	sounds.button();
+	if (!secretWord) return;
+	const url = 'https://lex.vejin.net/ck/search?t=' + encodeURIComponent(secretWord);
+	window.open(url, '_blank', 'noopener');
+}
+
+/* ------------------------------------------------------------------ *
+ * New game
+ * ------------------------------------------------------------------ */
+
+function animateLogo() {
+	const title = document.getElementById('title');
+	title.classList.remove('logo-animation');
+	void title.offsetWidth; // restart the animation
+	title.classList.add('logo-animation');
+}
+
+function clearBoard() {
+	for (let row = 0; row < MAX_ROWS; row++) {
+		for (let index = 0; index < WORD_LENGTH; index++) {
+			const tile = getTile(row, index);
+			tile.textContent = '';
+			tile.setAttribute('data', '');
+			tile.classList.remove('flip', 'green', 'yellow', 'grey');
+		}
+	}
+	keyboard.querySelectorAll('button').forEach((button) => {
+		button.classList.remove('green', 'yellow', 'grey');
+		delete button.dataset.state;
+	});
+	document.querySelectorAll('.winner').forEach((el) => el.remove());
+	control.replaceChildren();
+}
+
+function newGame({ fromLevelChange = false } = {}) {
+	clearPendingTimers();
+	resetBoardState();
+	clearBoard();
+	pickNewWord();
+
 	animateLogo();
-	playAgainSound();
+	sounds.button();
+	sounds.again();
+	later(playBackgroundMusic, 1000);
+
+	game.classList.remove('disabled-div');
+	body.classList.remove('disabled-div');
+	inputEnabled = true;
+
+	if (fromLevelChange) return;
+
+	const played = getGameCounter();
+	if (played === 1 || (played > 0 && played % 10 === 0)) {
+		showLevel();
+	}
+	if (MILESTONES[played]) {
+		showMessage(MILESTONES[played]);
+	}
+}
+
+/* ------------------------------------------------------------------ *
+ * Messages
+ * ------------------------------------------------------------------ */
+
+let messageTimer = null;
+
+function showMessage(text, duration = 2000) {
+	clearTimeout(messageTimer);
+	const p = document.createElement('p');
+	p.textContent = text;
+	p.style.color = 'white';
+	messageDisplay.replaceChildren(p);
+	messageTimer = setTimeout(() => messageDisplay.replaceChildren(), duration);
+}
+
+/* ------------------------------------------------------------------ *
+ * Dialogs
+ * ------------------------------------------------------------------ */
+
+function lockGame() {
+	inputEnabled = false;
+	body.classList.add('disabled-div');
+}
+
+function unlockGame() {
+	inputEnabled = true;
+	body.classList.remove('disabled-div');
+}
+
+function openModal(el) {
+	haptic();
+	lockGame();
+	el.style.display = 'block';
+	el.style.pointerEvents = 'auto';
+	el.classList.remove('out');
+	el.classList.add('in');
+}
+
+function closeModal(el) {
+	haptic();
+	el.classList.remove('in');
+	el.classList.add('out');
+	el.style.pointerEvents = 'none';
 	setTimeout(() => {
-	  playBackgroundMusic();
-	}, 1000);
-	keyboardInput = true;
-	triggerHapticFeedback();
-	const popup = document.getElementsByClassName('popup')[0];
+		if (!el.classList.contains('in')) el.style.display = 'none';
+	}, 500);
+	unlockGame();
+}
+
+const showAbout = () => openModal(about);
+const hideAbout = () => closeModal(about);
+const showLevel = () => openModal(level);
+const hideLevel = () => closeModal(level);
+
+function showPopup() {
+	haptic();
+	lockGame();
+	popup.style.display = 'block';
+	popup.classList.remove('hide');
+	setTimeout(() => popup.classList.add('show'), 100);
+}
+
+function hidePopup() {
+	store.set('firstTimePlayer', 'true');
+	animateLogo();
+	sounds.again();
+	setTimeout(playBackgroundMusic, 1000);
+	haptic();
 	popup.classList.add('hide');
 	setTimeout(() => {
-	  popup.style.display = 'none';
-	  popup.classList.remove('show');
-
+		popup.style.display = 'none';
+		popup.classList.remove('show');
 	}, 500);
-	myDiv.classList.remove('disabled-div');
-  }
-  
-  function showPopup() {
-	keyboardInput = false;
-	triggerHapticFeedback();
-	const popup = document.getElementsByClassName('popup')[0];
-	popup.style.display = 'block';
-	myDiv.classList.add('disabled-div');
-	popup.classList.remove('hide');
-	setTimeout(() => {
-	  popup.classList.add('show');
-	}, 100);
-  }
-  
-  
-
-function showAbout() {
-	keyboardInput = false;
-	triggerHapticFeedback()
-	document.getElementsByClassName('about')[0].style.display = 'block';
-	about.style.display = 'block';
-	myDiv.classList.add('disabled-div');
-	about.style.pointerEvents = 'all';
-	keyboardInput = false;
-	about.classList.remove('out');
-	about.classList.add('in');
-
+	unlockGame();
 }
-
-function showLevel() {
-	keyboardInput = false;
-	triggerHapticFeedback();
-	myDiv.classList.add('disabled-div');
-	level.style.pointerEvents = 'all';
-	level.style.display = 'block'; // Show the level element
-	keyboardInput = false;
-	level.classList.remove('out');
-	level.classList.add('in');
-}
-
-function hideLevel() {
-	keyboardInput = true;
-	triggerHapticFeedback()
-	myDiv.classList.remove('disabled-div');
-	level.classList.add('out');
-	level.classList.remove('in');
-
-}
-
-
-
-function hideAbout() {
-	keyboardInput = true;
-	triggerHapticFeedback()
-	myDiv.classList.remove('disabled-div');
-	about.classList.add('out');
-	ab.classList.remove('in');
-}
-
-
-const tipsy = document.createElement('p');
 
 function showTip() {
-	triggerHapticFeedback();
-
-	if (currentRow >= 2) {
-		playTipSound();
-		wordtrim = word.trim();
-		if (currentRow === 2) {
-			tipsy.textContent = wordtrim.slice(0, 1) + "*".repeat(word.length - 2);
-		} else if (currentRow === 3) {
-			tipsy.textContent = wordtrim.slice(0, 2) + "*".repeat(word.length - 3);
-		} else if (currentRow === 4) {
-			tipsy.textContent = wordtrim.slice(0, 3) + "*".repeat(word.length - 4);
-		} else if (currentRow === 5) {
-			tipsy.textContent = wordtrim.slice(0, 4) + "*".repeat(word.length - 5);
-		} else {
-			tipsy.textContent = wordtrim;
-		}
-		tip.style.display = 'block';
-		myDiv.classList.add('disabled-div');
-		tip.style.pointerEvents = 'all';
-		tip.append(tipsy);
+	haptic();
+	if (state.row >= HINT_FROM_ROW && secretWord) {
+		sounds.tip();
+		const revealed = Math.min(state.row - 1, WORD_LENGTH);
+		const letters = [...secretWord];
+		tipText.textContent = letters.slice(0, revealed).join('') + '*'.repeat(WORD_LENGTH - revealed);
 	} else {
-		playNoTipSound();
-		tipsy.textContent = 'لەدوای دوو هەوڵدان، دەتوانی بیرۆکەیەک لەسەر وشەکە وەربگری چەند پیتێکی یەکەمی وشەکە دەبینیت بەپێی ژمارەی هەوڵدانەکانت';
-		tip.style.display = 'block';
-		myDiv.classList.add('disabled-div');
-		tip.style.pointerEvents = 'all';
-		tip.append(tipsy);
-
+		sounds.noTip();
+		tipText.textContent = MESSAGES.noTipYet;
 	}
-
-
-
-
-
+	lockGame();
+	tip.style.display = 'block';
+	tip.style.pointerEvents = 'auto';
 }
 
 function hideTip() {
-	triggerHapticFeedback()
+	haptic();
 	tip.style.display = 'none';
-	myDiv.classList.remove('disabled-div');
-	tipsy.remove()
-	keyboardInput = true;
-
+	unlockGame();
 }
 
+function closeDropdown() {
+	dropdown.classList.remove('show');
+	menuToggle.setAttribute('aria-expanded', 'false');
+}
 
+/* ------------------------------------------------------------------ *
+ * Settings
+ * ------------------------------------------------------------------ */
 
-
-const backgroundOverlay = document.querySelector('.body');
-
-
-const myDiv = document.getElementById('body');
-const about = document.querySelector('.about');
-const popup = document.querySelector('.popup');
-const toggleButton = document.getElementById('toggleButton');
-const tip = document.querySelector('.tip');
-
-
-
-
-
-let isKeyboardVisible = false;
-
-toggleButton.addEventListener('click', function() {
-	playClickSound()
-  triggerHapticFeedback();
-  if (toggleButton.checked) {
-    keyboard.style.display = 'grid';
-    keyboard.style.pointerEvents = 'auto';
-    isKeyboardVisible = true;
-  } else {
-    keyboard.style.display = 'none';
-    isKeyboardVisible = false;
-    keyboard.style.pointerEvents = 'none';
-  }
-});
-function seeMeaning() {
-	playButtonSound()	
-
-	// Predefined variable
-  
-	// Construct the URL with the variable
-	var url = "https://lex.vejin.net/ck/search?t=" + encodeURIComponent(word);
-  
-	// Open the URL in a new tab
-	var newTab = window.open(url, "_blank");
-	newTab.focus();
-  }
-
-const createWinnerDiv = (rowNumber) => {
-	//('createWinnerDiv');
-	backgroundMusic.pause();
-	const div = document.createElement('div');
-	div.classList.add('winner');
-	const closeButton = document.createElement('span');
-	div.appendChild(closeButton);
-	const header = document.createElement('h3');
-	const rowWord = convertToKurdishWord(`${rowNumber}`);
-	var rowWordSpan = document.createElement('span');
-var wordSpan = document.createElement('span');
-rowWordSpan.classList.add('bold');
-wordSpan.classList.add('bold');
-rowWordSpan.textContent = rowWord;
-wordSpan.textContent = word;
-header.innerHTML = `پیرۆزە! توانیت بە ${rowWordSpan.outerHTML} هەڵهێنان براوە بیت! وشەکە بریتیی بوو لە ${wordSpan.outerHTML} `;
-div.appendChild(header);
-	
-
-
-	div.appendChild(header);
-	const refreshButtonHtml = '<button onclick="refreshPage()" class="playagain">دووبارە یاری بکە</button> <button onclick="seeMeaning()" class="seemeaning">مانای وشەکە ببینە</button>';
-
-	
-	setTimeout(() => {
-		control.innerHTML += refreshButtonHtml;
-	}, 2500);
-
-
-	return div;
-};
-
-const createLoserDiv = (rowNumber) => {
-	//('createLoserDiv');
-	backgroundMusic.pause();
-	const div = document.createElement('div');
-	div.classList.add('winner');
-	const closeButton = document.createElement('span');
-	div.appendChild(closeButton);
-
-	const header = document.createElement('h3');
-var wordSpan = document.createElement('span');
-wordSpan.classList.add('bold');
-wordSpan.textContent = word;
-header.textContent = 'یارییەکە کۆتایی هات وشەکە بریتی بوو لە ';
-header.appendChild(wordSpan);
-div.appendChild(header);
-
-
-	const refreshButtonHtml = '<button onclick="refreshPage()" class="playagain">دووبارە یاری بکە</button><button onclick="seeMeaning()" class="seemeaning">مانای وشەکە ببینە</button>';
-
-	setTimeout(() => {
-		control.innerHTML += refreshButtonHtml;
-		control.style.pointerEvents = 'all';
-	}, 2500);
-
-	return div;
-
-};
-
-
-function refreshPage() {
-	animateLogo();
-	var userStatus =  getGameCounter();
-	//(userStatus);
-	
-	console.log(userStatus);
-
-	playButtonSound()	
-control.innerHTML = '';
-	game.classList.remove('disabled-div');
-	playAgainSound();
-	setTimeout(() => {
-		playBackgroundMusic()
-		}, 1000);
-
-	// Clear user inputs
-	guessRow.forEach((guessRow, guessRowIndex) => {
-	  guessRow.forEach((guess, guessIndex) => {
-		const tile = document.getElementById('guessRow-' + guessRowIndex + '-tile-' + guessIndex);
-		tile.textContent = '';
-		guessRow[guessIndex] = '';
-		tile.setAttribute('data', '');
-		tile.classList.remove('flip', 'green', 'yellow', 'grey');
-	  });
+function initializeSettings() {
+	[musicToggle, sfxToggle].forEach((toggle) => {
+		const saved = store.get(toggle.id);
+		if (saved !== null) toggle.checked = saved === 'true';
 	});
-  
-	// Reset game variables
-	currentRow = 0;
-	currentTile = 0;
-	isGameOver = false;
-	isGameWon = false;
-	keyboardInput = true;
-	rowDone = true;
-  
-	// Remove winner and loser divs if they exist
-	const winnerDiv = document.querySelector('.winner');
-	const loserDiv = document.querySelector('.loser');
-	if (winnerDiv) {
-	  winnerDiv.remove();
-	}
-	if (loserDiv) {
-	  loserDiv.remove();
-	}
-  
-	// Remove color classes from keys
-	keys.forEach(function (key) {
-	  const buttonElement = document.getElementById(key);
-	  buttonElement.classList.remove('green', 'yellow','grey');
+
+	const savedLevel = store.get('chosenRating');
+	ratingInputs.forEach((input) => {
+		if (input.value === savedLevel) input.checked = true;
 	});
-  
 
-  
-	// Enable keyboard input
-	keyboardInput = true;
-	document.removeEventListener('keydown', disableKeyboardInput);
-
-	  
-	(async () => {
-		try {
-		  const { word: fetchedWord, details: fetchedDetails } = await fetchRandomWord();
-		  word = fetchedWord;
-		  details = fetchedDetails;
-		} catch (error) {
-		  console.error('Error fetching random word:', error.message);
-		}
-	  })();
-	  
-	
-
-
-	  if (userStatus === 1 ){
-		console.log("1 reached");
-		showLevel();
-	  }
-	  if (userStatus % 10 === 0){
-		  showLevel();
-		}
-  
-	  if(userStatus === 50) {
-		  showMessage("پیرۆزە! زیاتر لە پەنجا یاریت تەواو کرد!");
-	  }
-  
-	  if(userStatus === 2) {
-		  showMessage("سێیەم یاری! بەهیوای بەختێکی باش");
-	  }
-	  if(userStatus === 8) {
-		  showMessage("هەشتەم یاری! زۆر سوپاس!");
-	  }
-  
-	  if(userStatus === 100) {
-		  showMessage("پیرۆزە!زیاتر لە سەد یاریت تەواو کرد!");
-	  }
-	  if(userStatus === 500) {
-		  showMessage("پیرۆزە!زیاتر لە پێنچ سەد یاریت تەواو کرد!");
-	  }
-  
-  }
-
-
-
-
-
-
-  
-  myDiv.classList.remove('disabled-div');
-  game.classList.remove('disabled-div');
-  keyboardInput = true;
-
-const convertToKurdishWord = (number) => {
-	const wordMap = {
-		0: 'یەکەم',
-		1: 'دووەم',
-		2: 'سێیەم',
-		3: 'چوارەم',
-		4: 'پێنجەم',
-		5: 'شەشەم',
-	};
-
-	return wordMap[number] || number.toString();
-	setTimeout(() => {
-		winnerDiv.style.animationPlayState = 'running';
-	}, 100);
-
-	setTimeout(() => {
-		winnerDiv.style.display = 'none';
-	}, 5000);
-};
-
-
-
-const displaySuccessMessage = (msg) => {
-	if (isDisplayingMessage) {
-		return; // Exit the function if a message is currently being displayed
-	}
-
-	isDisplayingMessage = false;
-	const messageElement = document.createElement('p');
-	messageElement.textContent = msg;
-	messageElement.style.color = 'white'; // Set the text color to black (or any other desired color)
-	messageElement.style.fontSize = 'px'; // Set the font size (adjust as needed)
-	messageDisplay.append(messageElement);
-
-	setTimeout(() => {
-		messageDisplay.removeChild(messageElement);
-		isDisplayingMessage = false;
-	}, 3000);
-};
-
-function toggleDropdown(event) {
-    var dropdown = event.target.parentNode;
-    dropdown.classList.toggle("show");
-  }
-
-  // Close the dropdown when the user clicks outside of it
-  document.addEventListener("click", function(event) {
-    var dropdowns = document.getElementsByClassName("dropdown");
-    for (var i = 0; i < dropdowns.length; i++) {
-      var dropdown = dropdowns[i];
-      if (!dropdown.contains(event.target)) {
-        dropdown.classList.remove("show");
-      }
-    }
-  });
-
-
-function playSuccessSound() {
-	var successAudio = document.getElementById("success-audio");
-	successAudio.play();
-  }
-  
-  // Call playSuccessSound() after a 2-second delay
-  function playLoseSound() {
-    var loseAudio = document.getElementById("lose-audio");
-    loseAudio.play();
-  }
-
-  // Call playSuccessSound() after a 2-second delay
-  function playFlipSound() {
-    var flipAudio = document.getElementById("flip-audio");
-    flipAudio.volume = 0.1; // Adjust the volume level (0.0 to 1.0)
-    flipAudio.currentTime = 0; // Reset the audio to the beginning
-    flipAudio.play();
-  }
-
-  function playGreenSound() {
-    var Audio = document.getElementById("green-audio");
-    Audio.volume = 0.05; // Adjust the volume level (0.0 to 1.0)
-    Audio.currentTime = 0; // Reset the audio to the beginning
-    Audio.play();
-  }
-
-  function playAgainSound() {
-    var Audio = document.getElementById("again-audio");
-    Audio.volume = 0.2; // Adjust the volume level (0.0 to 1.0)
-    Audio.currentTime = 0; // Reset the audio to the beginning
-    Audio.play();
-  }
-
-  function playClickSound() {
-    var Audio = document.getElementById("click-audio");
-    Audio.volume = 0.08; // Adjust the volume level (0.0 to 1.0)
-    Audio.currentTime = 0; // Reset the audio to the beginning
-    Audio.play();
-  }
-
-  function playButtonSound() {
-    var Audio = document.getElementById("button-audio");
-    Audio.volume = 0.08; // Adjust the volume level (0.0 to 1.0)
-    Audio.currentTime = 0; // Reset the audio to the beginning
-    Audio.play();
-  }
-
-  function playTipSound() {
-    var Audio = document.getElementById("tip-audio");
-    Audio.volume = 0.1 // Adjust the volume level (0.0 to 1.0)
-    Audio.currentTime = 0; // Reset the audio to the beginning
-    Audio.play();
-  }
-
-  function 		playNoTipSound()  {
-    var Audio = document.getElementById("notip-audio");
-    Audio.volume = 0.1; // Adjust the volume level (0.0 to 1.0)
-    Audio.currentTime = 0; // Reset the audio to the beginning
-    Audio.play();
-  }
-
-
-  
-
-  function playBackgroundMusic() {
-	var toggleButton = document.getElementById("toggleMusic");
-	if (toggleButton.checked) {
-	  var backgroundMusic = document.getElementById("background-music");
-	  backgroundMusic.volume = 0.15; // Adjust the volume level (0.0 to 1.0)
-	  backgroundMusic.play();
-	}
-  }
-  
-  var backgroundMusic = document.getElementById("background-music");
-
-  function toggleMusic() {
-	playClickSound()
-	var toggleButton = document.getElementById("toggleMusic");
-  
-	if (toggleButton.checked) {
-	  // Enable background music
-	  backgroundMusic.muted = false;
-	  playBackgroundMusic();
-	} else {
-	  // Disable background music
-	  backgroundMusic.muted = true;
-	  backgroundMusic.pause();
-	}
-  }
-  
-  function toggleSfx() {
-	playClickSound()
-	var toggleButton = document.getElementById("toggleSfx");
-	var audioElements = document.querySelectorAll("audio");
-  
-	if (toggleButton.checked) {
-	  // Enable sound effects
-	  audioElements.forEach(function(audio) {
-		if (audio.id !== "background-music") {
-		  audio.muted = false;
-		}
-	  });
-	} else {
-	  // Disable sound effects
-	  audioElements.forEach(function(audio) {
-		if (audio.id !== "background-music") {
-		  audio.muted = true;
-		}
-	  });
-	}
-  }
-  
-  // Event listeners for toggle switch changes
-  document.getElementById("toggleMusic").addEventListener("change", toggleMusic);
-  document.getElementById("toggleSfx").addEventListener("change", toggleSfx);
-  
-  // Play the background music initially
-  
-// Function to set a cookie with a given name, value, and expiration date
-function setCookie(name, value, days) {
-	var expires = "";
-	if (days) {
-	  var date = new Date();
-	  date.setTime(date.getTime() + (days * 24 * 60 * 60 * 1000));
-	  expires = "; expires=" + date.toUTCString();
-	}
-	document.cookie = name + "=" + (value || "") + expires + "; path=/";
-  }
-  
-  // Function to get the value of a cookie by its name
-  function getCookie(name) {
-	var nameEQ = name + "=";
-	var ca = document.cookie.split(';');
-	for (var i = 0; i < ca.length; i++) {
-	  var c = ca[i];
-	  while (c.charAt(0) == ' ') c = c.substring(1, c.length);
-	  if (c.indexOf(nameEQ) == 0) return c.substring(nameEQ.length, c.length);
-	}
-	return null;
-  }
-  
-  // Function to set the chosen rating in a cookie
-  function setChosenRating(rating) {
-	setCookie("chosenRating", rating, 365);
-  }
-  
-  // Function to get the chosen rating from the cookie
-  function getChosenRating() {
-	return getCookie("chosenRating");
-  }
-  
-  function checkUserStatus() {
-	var firstTimePlayerCookie = getCookie("firstTimePlayer");
-	var gameCounterCookie = getCookie("gameCounter");
-	
-	if (firstTimePlayerCookie === null) {
-	  // New player, set the firstTimePlayer cookie and initialize the game counter
-	  setCookie("firstTimePlayer", "true", 365);
-	  setCookie("gameCounter", "0", 365);
-	  return "newPlayer";
-	} else {
-	  if (gameCounterCookie === null) {
-		// Returning player without a game counter, initialize the game counter
-		setCookie("gameCounter", "0", 365);
-	  }
-	  return "returningPlayer";
-	}
-  }
-  
-  // Function to increment the game counter
-  function incrementGameCounter() {
-	var gameCounterCookie = getCookie("gameCounter");
-	
-	if (gameCounterCookie !== null) {
-	  var gameCounter = parseInt(gameCounterCookie, 10);
-	  setCookie("gameCounter", (gameCounter + 1).toString(), 365);
-	}
-  }
-  
-  // Function to handle the toggle state change
-  function handleToggleChange(toggleId) {
-	var toggle = document.getElementById(toggleId);
-	setCookie(toggleId, toggle.checked, 365); // Store the toggle state in a cookie for 1 year
-  }
-  
-  // Function to initialize the toggle states from cookies
-  function initializeToggleStates() {
-	var toggles = document.getElementsByClassName("toggle2");
-	for (var i = 0; i < toggles.length; i++) {
-	  var toggle = toggles[i];
-	  var toggleId = toggle.getAttribute("id");
-	  var toggleState = getCookie(toggleId);
-	  if (toggleState !== null) {
-		toggle.checked = toggleState === "true";
-	  }
-	}
-  
-	var chosenRatingCookie = getChosenRating();
-	if (chosenRatingCookie !== null) {
-	  // Set the chosen rating
-	  var ratingInputs = document.querySelectorAll('input[name="star-radio"]');
-	  ratingInputs.forEach(function(input) {
-		if (input.value === chosenRatingCookie) {
-		  input.checked = true;
-		}
-	  });
-	}
-  
-	var userStatus = checkUserStatus();
-	if (userStatus === "newPlayer") {
-	  showPopup();
-	}
-	
 	applySfxSettings();
-  }
-  
-  function applySfxSettings() {
-	var toggleButton = document.getElementById("toggleSfx");
-	var audioElements = document.querySelectorAll("audio");
-  
-	if (toggleButton.checked) {
-	  // Enable sound effects
-	  audioElements.forEach(function (audio) {
-		if (audio.id !== "background-music") {
-		  audio.muted = false;
+}
+
+/* ------------------------------------------------------------------ *
+ * Event wiring
+ * ------------------------------------------------------------------ */
+
+function bindEvents() {
+	document.addEventListener('keydown', handleKeyDown);
+
+	$('#enter-btn').addEventListener('click', checkRow);
+	$('#delete-btn').addEventListener('click', deleteLetter);
+	$('#tip-btn').addEventListener('click', showTip);
+	$('#tip-close').addEventListener('click', hideTip);
+	$('#start-btn').addEventListener('click', hidePopup);
+	$('#about-close').addEventListener('click', hideAbout);
+	$('#level-close').addEventListener('click', hideLevel);
+
+	$('#menu-about').addEventListener('click', () => { closeDropdown(); showAbout(); });
+	$('#menu-help').addEventListener('click', () => { closeDropdown(); showPopup(); });
+	$('#menu-level').addEventListener('click', () => { closeDropdown(); showLevel(); });
+
+	menuToggle.addEventListener('click', () => {
+		const open = dropdown.classList.toggle('show');
+		menuToggle.setAttribute('aria-expanded', String(open));
+	});
+	document.addEventListener('click', (event) => {
+		if (!dropdown.contains(event.target)) closeDropdown();
+	});
+
+	musicToggle.addEventListener('change', () => {
+		sounds.click();
+		store.set(musicToggle.id, musicToggle.checked);
+		if (musicToggle.checked) {
+			playBackgroundMusic();
+		} else {
+			backgroundMusic.pause();
 		}
-	  });
+	});
+
+	sfxToggle.addEventListener('change', () => {
+		store.set(sfxToggle.id, sfxToggle.checked);
+		applySfxSettings();
+		sounds.click();
+	});
+
+	keyboardToggle.addEventListener('change', () => {
+		sounds.click();
+		haptic();
+		const visible = keyboardToggle.checked;
+		keyboard.style.display = visible ? 'grid' : 'none';
+		keyboard.style.pointerEvents = visible ? 'auto' : 'none';
+	});
+
+	ratingInputs.forEach((input) => {
+		input.addEventListener('change', () => {
+			store.set('chosenRating', input.value);
+			setTimeout(hideLevel, 500);
+			newGame({ fromLevelChange: true });
+		});
+	});
+}
+
+/* ------------------------------------------------------------------ *
+ * Start-up
+ * ------------------------------------------------------------------ */
+
+function startMusicOnFirstInteraction() {
+	const start = () => {
+		document.removeEventListener('pointerdown', start);
+		document.removeEventListener('keydown', start);
+		playBackgroundMusic();
+	};
+	document.addEventListener('pointerdown', start);
+	document.addEventListener('keydown', start);
+}
+
+function init() {
+	buildBoard();
+	buildKeyboard();
+	resetBoardState();
+	initializeSettings();
+	bindEvents();
+
+	pickNewWord();
+	getDictionary().catch((error) => console.error(error)); // warm the cache
+
+	game.classList.remove('disabled-div');
+	if (store.get('firstTimePlayer') === null) {
+		showPopup();
 	} else {
-	  // Disable sound effects
-	  audioElements.forEach(function (audio) {
-		if (audio.id !== "background-music") {
-		  audio.muted = true;
-		}
-	  });
+		unlockGame();
+		startMusicOnFirstInteraction();
 	}
-  }
-  
-  function getGameCounter() {
-	var gameCounterCookie = getCookie("gameCounter");
-	
-	if (gameCounterCookie !== null) {
-	  return parseInt(gameCounterCookie, 10);
+
+	if ('serviceWorker' in navigator && location.protocol === 'https:') {
+		navigator.serviceWorker.register('sw.js').catch((error) => console.warn('Service worker:', error));
 	}
-	
-	return 0; // Default value if the cookie is not found
-  }
-  
-  function animateLogo() {
-	var titleElement = document.getElementById('title');
-	titleElement.classList.add('logo-animation');
-  }
+}
 
-
-  
+init();

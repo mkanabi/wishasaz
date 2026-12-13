@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="ckb" dir="rtl">
+
+<head>
+    <meta charset="utf-8">
+    <title>وشەساز</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="بزانە کوردییەکەت چەند باشە لەڕێگەی ئەم یارییە">
+    <meta name="theme-color" content="#00111e">
+
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="وشەساز">
+    <meta property="og:description" content="مەتەڵێکی زمانی کوردی کە بە هەڵهێنانی پیت بە پیت وشەی نهێنی دەدۆزیتەوە">
+    <meta property="og:image" content="https://kanabi.me/wishasaz/img/4.png">
+    <meta property="og:url" content="https://kanabi.me/wishasaz/">
+
+    <link rel="stylesheet" href="style.css">
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" href="img/tit.png" type="image/png">
+    <link rel="apple-touch-icon" href="img/icons/icon-192.png">
+    <link rel="preload" href="fonts/ir_b.woff" as="font" type="font/woff" crossorigin>
+
+    <!-- Google tag (gtag.js) -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-PH6M2KB0F4"></script>
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag() { dataLayer.push(arguments); }
+        gtag('js', new Date());
+        gtag('config', 'G-PH6M2KB0F4');
+    </script>
+</head>
+
+<body id="body" class="disabled-div">
+    <header class="header">
+        <div class="dropdown">
+            <button type="button" class="menu-toggle" id="menu-toggle" aria-label="مێنیو" aria-expanded="false">&#9776;</button>
+            <div class="dropdown-content">
+                <button type="button" id="menu-about">دەربارە</button>
+                <button type="button" id="menu-help">یارمەتی</button>
+                <button type="button" id="menu-level">ئاست</button>
+
+                <div class="keyswitch2">
+                    <h3 class="text">میوزیک</h3>
+                    <label class="switch2">
+                        <input class="toggle2" type="checkbox" id="toggleMusic" checked aria-label="میوزیک">
+                        <span class="slider2"></span>
+                        <span class="card-side"></span>
+                    </label>
+                </div>
+                <div class="keyswitch2">
+                    <h3 class="text2">دەنگ</h3>
+                    <label class="switch2">
+                        <input class="toggle2" type="checkbox" id="toggleSfx" checked aria-label="دەنگ">
+                        <span class="slider2"></span>
+                        <span class="card-side"></span>
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <h1 id="title">
+            <img src="img/logo.gif" alt="وشەساز">
+        </h1>
+    </header>
+
+    <main class="game">
+        <div class="popup" role="dialog" aria-labelledby="popup-heading">
+            <div class="popup-body">
+                <h1 id="popup-heading">چۆنیه‌تی یاری کردن</h1>
+                <h2>وشە نهێنییەکە بدۆزەوە بە ٦ هەڵهێنان</h2>
+                <ul>
+                    <li>هەر هەڵهێنانێک پێویستە وشەیەکی ٥ پیتە بێت.</li>
+                    <li>ڕەنگی وشەکان دەگؤڕیت بەپێی بوونی پیتەکان لە وشە نهێنییەکە</li>
+                </ul>
+                <h3>نموونەکان:</h3>
+                <img src="img/1.png" alt="نموونەی پیتی ڕاست لە شوێنی ڕاست" class="img">
+                <ul>
+                    <li>لە وشەی "پشمین" پیتی "پ" پیتێکی ڕاستە و لە شوێنی ڕاستە</li>
+                </ul>
+                <img src="img/2.png" alt="نموونەی پیتی ڕاست لە شوێنی هەڵە" class="img">
+                <ul>
+                    <li>لە وشەی "ئاشتی" پیتی "ا" لە وشەی نهێنیدا بوونی هەیە بەڵام شوێنی هەڵەیە</li>
+                </ul>
+                <img src="img/3.png" alt="نموونەی پیتی هەڵە" class="img">
+                <ul>
+                    <li>هیچ کام لە پیتەکانی وشە نهێنییەکە لە وشەی "ئەژنۆ"دا نییە</li>
+                </ul>
+
+                <button class="btn" type="button" id="start-btn">
+                    <p>دەسپێبکە</p>
+                    <div id="container-stars">
+                        <div id="stars"></div>
+                    </div>
+                    <div id="glow">
+                        <div class="circle"></div>
+                        <div class="circle"></div>
+                    </div>
+                </button>
+            </div>
+        </div>
+
+        <div class="about" role="dialog" aria-labelledby="about-heading">
+            <button type="button" class="closebtn" id="about-close" aria-label="داخستن">&times;</button>
+            <p class="about-heading" id="about-heading">یاری وشەساز</p>
+            <p>ئەم یاریە وەرگیراوە لە یاری بەناوبانگی "Wordle"، خراوەتە سەر زمانی شیرینی کوردی، بەرهەم هێنانی ئەم یارییە تەواو کارێکی ئاڵۆز بوو سەرەڕای سانایی بەرنامەسازییەکەی بەڵام سازکردنی فەرهەنگێکی کوردی پێنج وشەیی و کۆکردنەوەی زانیارییەکانی کاتێکی زۆری خایاند، لەبەر ئەوە لە ئەگەڕی هەبوونی هەر خەوشێک داوای لێبووردن دەکەین.</p>
+        </div>
+
+        <div class="level" role="dialog" aria-labelledby="level-heading">
+            <button type="button" class="closebtn" id="level-close" aria-label="داخستن">&times;</button>
+            <p class="level-heading" id="level-heading">ئاستی یارییەکەت هەڵبژێرە</p>
+            <p>متمانەت بەخۆت هەیە ئاستی داهاتوو تاقی بکەیتەوە؟</p>
+            <div class="rating">
+                <input value="5" name="star-radio" id="star-1" type="radio" aria-label="ئاستی ٥">
+                <label for="star-1">
+                    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M12,17.27L18.18,21L16.54,13.97L22,9.24L14.81,8.62L12,2L9.19,8.62L2,9.24L7.45,13.97L5.82,21L12,17.27Z" pathLength="360"></path>
+                    </svg>
+                </label>
+                <input value="4" name="star-radio" id="star-2" type="radio" aria-label="ئاستی ٤">
+                <label for="star-2">
+                    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M12,17.27L18.18,21L16.54,13.97L22,9.24L14.81,8.62L12,2L9.19,8.62L2,9.24L7.45,13.97L5.82,21L12,17.27Z" pathLength="360"></path>
+                    </svg>
+                </label>
+                <input value="3" name="star-radio" id="star-3" type="radio" aria-label="ئاستی ٣">
+                <label for="star-3">
+                    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M12,17.27L18.18,21L16.54,13.97L22,9.24L14.81,8.62L12,2L9.19,8.62L2,9.24L7.45,13.97L5.82,21L12,17.27Z" pathLength="360"></path>
+                    </svg>
+                </label>
+                <input value="2" name="star-radio" id="star-4" type="radio" aria-label="ئاستی ٢">
+                <label for="star-4">
+                    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M12,17.27L18.18,21L16.54,13.97L22,9.24L14.81,8.62L12,2L9.19,8.62L2,9.24L7.45,13.97L5.82,21L12,17.27Z" pathLength="360"></path>
+                    </svg>
+                </label>
+                <input value="1" name="star-radio" id="star-5" type="radio" aria-label="ئاستی ١" checked>
+                <label for="star-5">
+                    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M12,17.27L18.18,21L16.54,13.97L22,9.24L14.81,8.62L12,2L9.19,8.62L2,9.24L7.45,13.97L5.82,21L12,17.27Z" pathLength="360"></path>
+                    </svg>
+                </label>
+            </div>
+        </div>
+
+        <div class="tip" id="tip" role="dialog" aria-labelledby="tip-heading">
+            <button type="button" class="close" id="tip-close" aria-label="داخستن">x</button>
+            <h2 id="tip-heading">وشەی نهێنی</h2>
+            <p id="tip-text"></p>
+        </div>
+
+        <div class="tile" id="board"></div>
+        <div class="message" role="status" aria-live="polite"></div>
+
+        <div class="cont">
+            <button type="button" class="na1" id="delete-btn">کشانەوە</button>
+            <button type="button" class="na3" id="tip-btn" aria-label="یارمەتی وشە">&#128161;</button>
+            <button type="button" class="na2" id="enter-btn">بڕۆ</button>
+        </div>
+
+        <div class="control"></div>
+
+        <div class="keyswitch">
+            <label class="switch2">
+                <input class="toggle2" type="checkbox" id="toggleButton" checked aria-label="تەختەکلیلی سەر ڕوونما">
+                <span class="slider2"></span>
+                <span class="card-side"></span>
+            </label>
+            <h3 class="text">تەختەکلیلی سەر ڕوونما</h3>
+        </div>
+
+        <div class="visible-keyboard" id="key"></div>
+    </main>
+
+    <footer>
+        <!-- ALL RIGHTS RESERVED -->
+        <p style="color:rgb(110, 110, 110); font-size:12px; margin-top:20px;">© مافی بڵاوکردنەوەی ئەم بەرهەمە پارێزراوە بۆ <a href="https://kanabi.me" style="color:rgb(154, 149, 149)">Mohammed Kanabi</a></p>
+    </footer>
+
+    <audio id="success-audio" src="audio/win.mp3" preload="auto"></audio>
+    <audio id="lose-audio" src="audio/lose.mp3" preload="auto"></audio>
+    <audio id="flip-audio" src="audio/flip.mp3" preload="auto"></audio>
+    <audio id="green-audio" src="audio/green.wav" preload="auto"></audio>
+    <audio id="again-audio" src="audio/palyagain.mp3" preload="auto"></audio>
+    <audio id="click-audio" src="audio/click.wav" preload="auto"></audio>
+    <audio id="button-audio" src="audio/butt.wav" preload="auto"></audio>
+    <audio id="tip-audio" src="audio/tip.mp3" preload="auto"></audio>
+    <audio id="notip-audio" src="audio/notip.mp3" preload="auto"></audio>
+    <audio id="background-music" src="audio/ambient.mp3" preload="none" loop></audio>
+
+    <script src="script/app.js"></script>
+</body>
+
+</html>
