@@ -73,6 +73,7 @@ body {
     -webkit-tap-highlight-color: transparent;
     -webkit-user-select: none;
     user-select: none;
+    caret-color: transparent; /* no blinking text cursor anywhere in the game */
 }
 
 button {
@@ -627,8 +628,7 @@ input:focus-visible + .slider2 {
     text-align: center;
     z-index: 1000;
     pointer-events: auto;
-    -webkit-user-select: text;
-    user-select: text;
+    outline: none;
 }
 
 .modal.in {

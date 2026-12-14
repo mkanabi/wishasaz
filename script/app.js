@@ -859,6 +859,9 @@ function openModal(el) {
 	el.style.display = 'block';
 	el.classList.remove('out');
 	el.classList.add('in');
+	// Move focus into the dialog (keyboard / screen-reader friendly).
+	el.setAttribute('tabindex', '-1');
+	el.focus({ preventScroll: true });
 }
 
 function closeModal(el) {
