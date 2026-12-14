@@ -432,6 +432,7 @@ function resetBoardState() {
 	state.isGameOver = false;
 	state.isGameWon = false;
 	state.isChecking = false;
+	syncCursor();
 }
 
 /* ------------------------------------------------------------------ *
@@ -449,6 +450,7 @@ function addLetter(letter) {
 	tile.setAttribute('data', letter);
 	state.guesses[state.row][state.tile] = letter;
 	state.tile++;
+	syncCursor();
 }
 
 function deleteLetter() {
@@ -461,6 +463,7 @@ function deleteLetter() {
 	tile.textContent = '';
 	tile.setAttribute('data', '');
 	state.guesses[state.row][state.tile] = '';
+	syncCursor();
 }
 
 function handleKeyDown(event) {
@@ -581,6 +584,7 @@ async function checkRow() {
 		showMessage(MESSAGES.loadError);
 	} finally {
 		if (gameId === state.gameId) state.isChecking = false;
+		syncCursor();
 	}
 }
 
@@ -590,6 +594,7 @@ function finishGame(won, word) {
 	state.isGameOver = true;
 	state.isGameWon = won;
 	inputEnabled = false;
+	syncCursor();
 	blurDeviceInput();
 	game.classList.add('disabled-div');
 	control.style.pointerEvents = 'auto';
@@ -785,6 +790,7 @@ async function startDaily({ showFinished = true } = {}) {
 		showMessage(MESSAGES.loadError);
 	} finally {
 		if (gameId === state.gameId) state.isChecking = false;
+		syncCursor();
 	}
 }
 
@@ -1046,11 +1052,36 @@ function blurDeviceInput() {
 	if (document.activeElement === deviceInput) deviceInput.blur();
 }
 
+// Phone-keyboard mode: mark the cell being typed into, and keep the hidden
+// input exactly on top of it so the phone's own caret lands in that cell too.
+function syncCursor() {
+	board.querySelectorAll('.tile.active').forEach((tile) => tile.classList.remove('active'));
+	if (!deviceKeyboard || state.row >= MAX_ROWS) return;
+
+	const index = Math.min(state.tile, WORD_LENGTH - 1);
+	const tile = getTile(state.row, index);
+	if (!tile) return;
+	const canType = !state.isGameOver && !state.isChecking && state.tile < WORD_LENGTH;
+	tile.classList.toggle('active', canType);
+
+	const wrap = deviceInput.parentElement.getBoundingClientRect();
+	const rect = tile.getBoundingClientRect();
+	Object.assign(deviceInput.style, {
+		right: 'auto', // in RTL a pinned right edge would override left
+		bottom: 'auto',
+		left: `${rect.left - wrap.left}px`,
+		top: `${rect.top - wrap.top}px`,
+		width: `${rect.width}px`,
+		height: `${rect.height}px`,
+	});
+}
+
 function setDeviceKeyboard(on, { focus = true } = {}) {
 	deviceKeyboard = on;
 	store.set('deviceKeyboard', on);
 	body.classList.toggle('device-kb', on);
 	kbButton.setAttribute('aria-pressed', String(on));
+	syncCursor();
 	if (on) {
 		resetDeviceInput();
 		if (focus) focusDeviceInput();
@@ -1328,6 +1359,8 @@ function bindEvents() {
 		if (!event.isComposing) processDeviceInput();
 	});
 	deviceInput.addEventListener('compositionend', processDeviceInput);
+	board.addEventListener('click', focusDeviceInput); // the input only covers the active cell
+	window.addEventListener('resize', syncCursor);
 	deviceInput.addEventListener('focus', () => body.classList.add('typing'));
 	deviceInput.addEventListener('blur', () => body.classList.remove('typing'));
 	$('#stats-close').addEventListener('click', hideStats);

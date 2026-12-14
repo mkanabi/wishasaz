@@ -560,6 +560,52 @@ input:focus-visible + .slider2 {
     display: none;
 }
 
+/* The phone's own keyboard has Enter and Backspace, so drop the duplicates. */
+.device-kb #delete-btn,
+.device-kb #enter-btn {
+    display: none;
+}
+
+.device-kb .cont {
+    justify-content: center;
+}
+
+/* JS keeps the hidden input on the active cell; hide its own caret/handles. */
+.device-kb .device-input {
+    z-index: 1;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.device-kb .board {
+    cursor: text;
+}
+
+/* The cell being typed into: a brighter border and a blinking bar. */
+.device-kb.typing .tile.active {
+    border-color: #7f9bb3;
+}
+
+.device-kb.typing .tile.active::after {
+    content: "";
+    width: 2px;
+    height: 45%;
+    border-radius: 1px;
+    background-color: var(--text);
+    animation: caret-blink 1s step-end infinite;
+}
+
+@keyframes caret-blink {
+    50% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .device-kb.typing .tile.active::after {
+        animation: none;
+    }
+}
+
 /* Toast messages */
 .message {
     position: fixed;
