@@ -92,6 +92,11 @@ input:focus-visible + .slider2 {
     pointer-events: none;
 }
 
+/* A finished game locks the board, but switching modes must still work. */
+.game.disabled-div .mode-tabs {
+    pointer-events: auto;
+}
+
 /* ------------------------------------------------------------------
    Header
    ------------------------------------------------------------------ */
