@@ -1205,7 +1205,6 @@ function bindEvents() {
 	$('#menu-about').addEventListener('click', () => { closeDropdown(); showAbout(); });
 	$('#menu-help').addEventListener('click', () => { closeDropdown(); showPopup(); });
 	$('#menu-level').addEventListener('click', () => { closeDropdown(); showLevel(); });
-	$('#menu-daily').addEventListener('click', () => { closeDropdown(); selectDailyTab(); });
 	$('#tab-daily').addEventListener('click', selectDailyTab);
 	$('#tab-free').addEventListener('click', selectFreeTab);
 	$('#menu-stats').addEventListener('click', showStats);
