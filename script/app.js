@@ -37,7 +37,12 @@ const MESSAGES = {
 	tryAnother: 'وشەیەکی تر هەڵبژێرە',
 	win: 'نایابە',
 	loadError: 'نەتوانرا وشەکان باربکرێن، تکایە پەڕەکە نوێ بکەرەوە',
-	noTipYet: 'لەدوای دوو هەوڵدان، دەتوانی بیرۆکەیەک لەسەر وشەکە وەربگری چەند پیتێکی یەکەمی وشەکە دەبینیت بەپێی ژمارەی هەوڵدانەکانت',
+	noTipYet: 'لەدوای دوو هەوڵدان دەتوانیت یارمەتی وەربگریت.',
+	hintRuleDaily: 'لە وشەی ڕۆژانەدا تەنها یەک جار دەتوانیت یارمەتی وەربگریت.',
+	hintRuleFree: 'لە یاری ئازاددا هەر چەند جارێک بتەوێت دەتوانیت یارمەتی وەربگریت.',
+	hintHow: 'هەر یارمەتییەک یەک پیتی وشەکە کە هێشتا نەتدۆزیوەتەوە لە شوێنی خۆیدا نیشان دەدات.',
+	hintDailyUsed: 'یارمەتی ئەمڕۆت بەکارهێناوە.',
+	hintNoMore: 'زۆر نزیکیت! یارمەتی زیاتر نییە.',
 };
 
 const MILESTONES = {
@@ -289,7 +294,7 @@ function loadDailyProgress(day) {
 		const saved = JSON.parse(store.get('daily'));
 		if (saved && saved.day === day && Array.isArray(saved.guesses)) return saved;
 	} catch { /* corrupt or missing */ }
-	return { day, guesses: [], finished: false, won: false, hintUsed: false };
+	return { day, guesses: [], finished: false, won: false, hintUsed: false, hints: [] };
 }
 
 function saveDailyProgress() {
@@ -300,6 +305,7 @@ function saveDailyProgress() {
 		finished: state.isGameOver,
 		won: state.isGameWon,
 		hintUsed: state.hintUsed,
+		hints: state.hints,
 	}));
 }
 
@@ -358,6 +364,7 @@ const state = {
 	day: 0,
 	submitted: [], // words guessed so far this game
 	hintUsed: false,
+	hints: [], // positions revealed by hints
 	row: 0,
 	tile: 0,
 	guesses: [],
@@ -421,6 +428,7 @@ function resetBoardState() {
 	state.guesses = Array.from({ length: MAX_ROWS }, () => Array(WORD_LENGTH).fill(''));
 	state.submitted = [];
 	state.hintUsed = false;
+	state.hints = [];
 	state.isGameOver = false;
 	state.isGameWon = false;
 	state.isChecking = false;
@@ -755,6 +763,7 @@ async function startDaily({ showFinished = true } = {}) {
 
 		const progress = loadDailyProgress(state.day);
 		state.hintUsed = Boolean(progress.hintUsed);
+		state.hints = Array.isArray(progress.hints) ? progress.hints : [];
 		progress.guesses.slice(0, MAX_ROWS).forEach((guess, row) => {
 			paintRow(row, guess, word);
 			state.submitted.push(guess);
@@ -907,31 +916,107 @@ function hidePopup() {
 	closeModal(popup);
 }
 
-function showTip() {
-	if (state.row >= HINT_FROM_ROW && secretWord) {
-		sounds.tip();
-		if (!state.isGameOver) {
-			state.hintUsed = true;
-			saveDailyProgress();
-		}
-		const revealed = Math.min(state.row - 1, WORD_LENGTH);
-		const tiles = [...secretWord].map((letter, index) => {
+/* Hints
+ * - Unlock after HINT_FROM_ROW guesses.
+ * - Each hint reveals ONE letter at its position, picked at random from the
+ *   positions the player has not solved (green) yet, preferring letters they
+ *   have not found at all over letters they already know (yellow).
+ * - At least MIN_HIDDEN unsolved positions always stay hidden, so a hint
+ *   never gives the word away.
+ * - Daily word: one hint. Free play: as many as the rule above allows.
+ */
+const MIN_HIDDEN = 2;
+
+function knownGreenPositions(word) {
+	const greens = new Set();
+	state.submitted.forEach((guess) => {
+		[...guess].forEach((letter, i) => { if (letter === word[i]) greens.add(i); });
+	});
+	return greens;
+}
+
+function hintCandidates(word) {
+	const letters = [...word];
+	const greens = knownGreenPositions(word);
+	const unsolved = letters.map((_, i) => i).filter((i) => !greens.has(i) && !state.hints.includes(i));
+	if (unsolved.length <= MIN_HIDDEN) return [];
+
+	const guessedLetters = new Set(state.submitted.join(''));
+	const unknown = unsolved.filter((i) => !guessedLetters.has(letters[i]));
+	return unknown.length > 0 ? unknown : unsolved;
+}
+
+const canTakeHint = () => !state.isGameOver && !(state.mode === 'daily' && state.hintUsed);
+
+function renderTip() {
+	const word = secretWord;
+	const unlocked = state.row >= HINT_FROM_ROW && word;
+	$('#tip-rule').textContent = state.mode === 'daily' ? MESSAGES.hintRuleDaily : MESSAGES.hintRuleFree;
+
+	let note = '';
+	let showReveal = false;
+	if (!unlocked) {
+		note = MESSAGES.noTipYet;
+	} else if (state.mode === 'daily' && state.hintUsed) {
+		note = MESSAGES.hintDailyUsed;
+	} else if (!state.isGameOver && hintCandidates(word).length === 0) {
+		note = MESSAGES.hintNoMore;
+	} else if (canTakeHint()) {
+		showReveal = true;
+		if (state.hints.length === 0) note = MESSAGES.hintHow;
+	}
+
+	const parts = [];
+	if (unlocked && state.hints.length > 0) {
+		const greens = knownGreenPositions(word);
+		const tiles = [...word].map((letter, index) => {
 			const tile = document.createElement('div');
 			tile.className = 'hint-tile';
-			if (index < revealed) {
+			if (state.hints.includes(index)) {
 				tile.textContent = letterToLabel(letter);
 				tile.classList.add('shown');
+			} else if (greens.has(index)) {
+				tile.textContent = letterToLabel(letter);
+				tile.classList.add('known');
 			}
 			return tile;
 		});
 		const row = document.createElement('div');
 		row.className = 'hint-tiles';
 		row.append(...tiles);
-		tipText.replaceChildren(row);
-	} else {
-		sounds.noTip();
-		tipText.textContent = MESSAGES.noTipYet;
+		parts.push(row);
 	}
+	if (note) {
+		const p = document.createElement('p');
+		p.className = 'tip-note';
+		p.textContent = note;
+		parts.push(p);
+	}
+	tipText.replaceChildren(...parts);
+	$('#tip-reveal').closest('.modal-actions').hidden = !showReveal;
+}
+
+function revealHint() {
+	const word = secretWord;
+	if (!word || !canTakeHint()) return;
+	const candidates = hintCandidates(word);
+	if (candidates.length === 0) return;
+
+	const position = candidates[Math.floor(Math.random() * candidates.length)];
+	state.hints.push(position);
+	state.hintUsed = true;
+	saveDailyProgress();
+	sounds.tip();
+	haptic();
+	renderTip();
+	const tile = tipText.querySelectorAll('.hint-tile')[position];
+	if (tile) tile.classList.add('flip');
+}
+
+function showTip() {
+	if (state.row >= HINT_FROM_ROW && secretWord) sounds.click();
+	else sounds.noTip();
+	renderTip();
 	openModal(tip);
 }
 
@@ -1201,6 +1286,7 @@ function bindEvents() {
 	$('#delete-btn').addEventListener('click', deleteLetter);
 	$('#tip-btn').addEventListener('click', showTip);
 	$('#tip-close').addEventListener('click', hideTip);
+	$('#tip-reveal').addEventListener('click', revealHint);
 	$('#start-btn').addEventListener('click', hidePopup);
 	$('#about-close').addEventListener('click', hideAbout);
 	$('#level-close').addEventListener('click', hideLevel);

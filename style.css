@@ -809,6 +809,34 @@ input:focus-visible + .slider2 {
     border-color: var(--green);
 }
 
+.hint-tile.known {
+    border-color: var(--green);
+    color: #9fb4c4;
+}
+
+.hint-tile.flip {
+    animation: flipping 0.5s linear;
+}
+
+.tip-rule {
+    margin: -6px 0 14px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background-color: var(--surface);
+    color: #d5dee6;
+    font-size: 14px;
+}
+
+.tip-note {
+    margin: 12px 0 0;
+    color: #c5ced6;
+    font-size: 15px;
+}
+
+.tip-note:first-child {
+    margin-top: 0;
+}
+
 /* Stats */
 .stats-grid {
     display: grid;
