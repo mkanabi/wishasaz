@@ -597,6 +597,7 @@ function finishGame(won, word) {
 		resultDiv.remove();
 		if (isDaily) showStats();
 	};
+	if (isDaily) later(updateModeLabel, 100);
 	resultDiv.addEventListener('click', dismiss);
 	later(dismiss, 7000);
 
@@ -694,9 +695,29 @@ function clearBoard() {
 }
 
 function updateModeLabel() {
-	modeLabel.textContent = state.mode === 'daily'
-		? `${TEXT.daily} #${toKurdishDigits(state.day + 1)}`
-		: `${TEXT.freePlay} · ${TEXT.level} ${toKurdishDigits(getSelectedLevel())}`;
+	const isDaily = state.mode === 'daily';
+	const today = todayIndex();
+	const dailyDone = loadDailyProgress(today).finished;
+	$('#tab-daily-meta').textContent = `#${toKurdishDigits(today + 1)}${dailyDone ? ' ✓' : ''}`;
+	$('#tab-free-meta').textContent = `${TEXT.level} ${toKurdishDigits(getSelectedLevel())}`;
+	$('#tab-daily').classList.toggle('active', isDaily);
+	$('#tab-free').classList.toggle('active', !isDaily);
+	$('#tab-daily').setAttribute('aria-selected', String(isDaily));
+	$('#tab-free').setAttribute('aria-selected', String(!isDaily));
+}
+
+function selectDailyTab() {
+	sounds.button();
+	if (state.mode !== 'daily' || state.day !== todayIndex()) startDaily();
+}
+
+function selectFreeTab() {
+	sounds.button();
+	if (state.mode === 'free') {
+		showLevel(); // already in free play: pick a different level
+	} else {
+		newGame({ fromLevelChange: true });
+	}
 }
 
 // Paint an already-submitted guess without animation or sound (restoring a game).
@@ -1184,7 +1205,10 @@ function bindEvents() {
 	$('#menu-about').addEventListener('click', () => { closeDropdown(); showAbout(); });
 	$('#menu-help').addEventListener('click', () => { closeDropdown(); showPopup(); });
 	$('#menu-level').addEventListener('click', () => { closeDropdown(); showLevel(); });
-	$('#menu-daily').addEventListener('click', () => { sounds.button(); startDaily(); });
+	$('#menu-daily').addEventListener('click', () => { closeDropdown(); selectDailyTab(); });
+	$('#menu-free').addEventListener('click', () => { closeDropdown(); if (state.mode !== 'free') selectFreeTab(); });
+	$('#tab-daily').addEventListener('click', selectDailyTab);
+	$('#tab-free').addEventListener('click', selectFreeTab);
 	$('#menu-stats').addEventListener('click', showStats);
 	$('#stats-btn').addEventListener('click', showStats);
 	$('#menu-install').addEventListener('click', () => showInstallPrompt());
