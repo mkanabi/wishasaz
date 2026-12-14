@@ -60,9 +60,6 @@ const TEXT = {
 	freePlay: 'یاری ئازاد',
 	level: 'ئاستی',
 	copied: 'ئەنجامەکە کۆپی کرا',
-	imageCopied: 'وێنەکە کۆپی کرا',
-	imageSaved: 'وێنەکە پاشەکەوت کرا',
-	dailyTitle: 'وشەی ڕۆژانە',
 };
 
 const INSTALL_REMIND_MS = 14 * 864e5; // ask again 14 days after "later"
@@ -1184,10 +1181,7 @@ function renderStats() {
 
 	const daily = loadDailyProgress(today);
 	$('#stats-daily').hidden = !daily.finished;
-	if (daily.finished) {
-		updateCountdown();
-		prepareShareImage(daily); // draw now so sharing works straight from the tap
-	}
+	if (daily.finished) updateCountdown();
 }
 
 function showStats() {
@@ -1232,154 +1226,6 @@ function copyText(text) {
 	const ok = document.execCommand('copy');
 	area.remove();
 	return ok ? Promise.resolve() : Promise.reject(new Error('copy failed'));
-}
-
-/* ------------------------------------------------------------------ *
- * Share image: the result grid as a picture (colours only, no letters)
- * ------------------------------------------------------------------ */
-
-let shareImagePromise = null;
-
-function loadImage(src) {
-	return new Promise((resolve, reject) => {
-		const image = new Image();
-		image.onload = () => resolve(image);
-		image.onerror = reject;
-		image.src = src;
-	});
-}
-
-function roundRect(ctx, x, y, w, h, r) {
-	ctx.beginPath();
-	ctx.moveTo(x + r, y);
-	ctx.arcTo(x + w, y, x + w, y + h, r);
-	ctx.arcTo(x + w, y + h, x, y + h, r);
-	ctx.arcTo(x, y + h, x, y, r);
-	ctx.arcTo(x, y, x + w, y, r);
-	ctx.closePath();
-}
-
-async function renderShareImage(progress) {
-	const word = await getDailyWord(progress.day);
-	const css = getComputedStyle(body);
-	const palette = {
-		green: css.getPropertyValue('--green').trim() || '#538d4e',
-		yellow: css.getPropertyValue('--yellow').trim() || '#b59f3a',
-		grey: css.getPropertyValue('--grey').trim() || '#3a3a3c',
-	};
-	await document.fonts.load('60px rudawregular2').catch(() => {});
-	const font = (size) => `${size}px rudawregular2, Tahoma, sans-serif`;
-
-	const W = 1080;
-	const H = 1350;
-	const canvas = document.createElement('canvas');
-	canvas.width = W;
-	canvas.height = H;
-	const ctx = canvas.getContext('2d');
-	ctx.direction = 'rtl';
-	ctx.textAlign = 'center';
-	ctx.textBaseline = 'alphabetic';
-
-	ctx.fillStyle = '#00111e'; // same colour as the logo's background
-	ctx.fillRect(0, 0, W, H);
-
-	try {
-		const logo = await loadImage('img/logo-share.webp');
-		const logoWidth = 560;
-		const logoHeight = (logoWidth * logo.height) / logo.width;
-		ctx.drawImage(logo, (W - logoWidth) / 2, 70, logoWidth, logoHeight);
-	} catch { /* draw the rest without the logo */ }
-
-	ctx.fillStyle = '#8fa3b3';
-	ctx.font = font(48);
-	ctx.fillText(`${TEXT.dailyTitle} #${toKurdishDigits(progress.day + 1)}`, W / 2, 350);
-
-	const score = progress.won ? toKurdishDigits(progress.guesses.length) : 'X';
-	ctx.fillStyle = '#ffffff';
-	ctx.font = font(104);
-	ctx.fillText(`${score}/${toKurdishDigits(MAX_ROWS)}${progress.hintUsed ? ' 💡' : ''}`, W / 2, 480);
-
-	// Grid card (first letter on the right, like the board)
-	const rows = progress.guesses.map((guess) => scoreGuess(guess, word));
-	const size = 112;
-	const gap = 14;
-	const pad = 36;
-	const gridW = WORD_LENGTH * size + (WORD_LENGTH - 1) * gap;
-	const gridH = rows.length * size + (rows.length - 1) * gap;
-	const top = 540 + (H - 150 - 540 - gridH - 2 * pad) / 2;
-	const cardX = (W - gridW) / 2 - pad;
-
-	ctx.fillStyle = '#0a2135';
-	roundRect(ctx, cardX, top, gridW + 2 * pad, gridH + 2 * pad, 36);
-	ctx.fill();
-
-	rows.forEach((colors, r) => {
-		colors.forEach((color, i) => {
-			const x = cardX + pad + gridW - (i + 1) * size - i * gap;
-			const y = top + pad + r * (size + gap);
-			ctx.fillStyle = palette[color];
-			roundRect(ctx, x, y, size, size, 16);
-			ctx.fill();
-		});
-	});
-
-	ctx.fillStyle = '#8fa3b3';
-	ctx.font = font(34);
-	ctx.direction = 'ltr';
-	ctx.fillText(shareUrl().replace(/^https?:\/\//, '').replace(/\/$/, ''), W / 2, H - 70);
-
-	return new Promise((resolve, reject) => {
-		canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('toBlob failed'))), 'image/png');
-	});
-}
-
-function prepareShareImage(progress) {
-	shareImagePromise = renderShareImage(progress);
-	shareImagePromise.catch((error) => console.error('Share image:', error));
-}
-
-function downloadBlob(blob, name) {
-	const url = URL.createObjectURL(blob);
-	const link = document.createElement('a');
-	link.href = url;
-	link.download = name;
-	document.body.append(link);
-	link.click();
-	link.remove();
-	setTimeout(() => URL.revokeObjectURL(url), 5000);
-}
-
-async function shareImage() {
-	sounds.button();
-	const progress = loadDailyProgress(todayIndex());
-	if (!progress.finished) return;
-	if (!shareImagePromise) prepareShareImage(progress);
-
-	let blob;
-	try {
-		blob = await shareImagePromise;
-	} catch {
-		return;
-	}
-	const name = `wishasaz-${progress.day + 1}.png`;
-	const file = new File([blob], name, { type: 'image/png' });
-	const text = await buildShareText().catch(() => null);
-
-	if (navigator.canShare && navigator.canShare({ files: [file] })) {
-		try {
-			await navigator.share(text ? { files: [file], text } : { files: [file] });
-			return;
-		} catch (error) {
-			if (error.name === 'AbortError') return;
-		}
-	}
-	try {
-		await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-		showMessage(TEXT.imageCopied);
-		return;
-	} catch { /* fall through to download */ }
-	downloadBlob(blob, name);
-	showMessage(TEXT.imageSaved);
 }
 
 const shareUrl = () => location.origin + location.pathname.replace(/index\.html$/, '');
@@ -1486,7 +1332,6 @@ function bindEvents() {
 	deviceInput.addEventListener('blur', () => body.classList.remove('typing'));
 	$('#stats-close').addEventListener('click', hideStats);
 	$('#share-btn').addEventListener('click', shareResult);
-	$('#share-image-btn').addEventListener('click', shareImage);
 
 	colorblindToggle.addEventListener('change', () => {
 		sounds.click();
