@@ -1,6 +1,6 @@
 // Offline support for Wishasaz.
 // Bump CACHE_VERSION whenever the list of core files changes.
-const CACHE_VERSION = 'wishasaz-v5';
+const CACHE_VERSION = 'wishasaz-v6';
 
 const CORE_FILES = [
 	'./',
