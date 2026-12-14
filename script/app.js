@@ -57,6 +57,9 @@ const TEXT = {
 	copied: 'ئەنجامەکە کۆپی کرا',
 };
 
+const INSTALL_REMIND_MS = 14 * 864e5; // ask again 14 days after "later"
+const DEVICE_SENTINEL = '_'; // kept in the hidden input so Backspace always registers
+
 // Daily puzzle: #1 is 13 Dec 2026 (player's local date). The daily word comes
 // from levels 1-4 in a fixed shuffled order. NOTE: editing those lists changes
 // the order, so only append new words to the END of dic/1-4.txt.
@@ -88,7 +91,10 @@ const dropdown = $('.dropdown');
 const menuToggle = $('#menu-toggle');
 const musicToggle = $('#toggleMusic');
 const sfxToggle = $('#toggleSfx');
-const keyboardToggle = $('#toggleButton');
+const deviceInput = $('#device-input');
+const kbButton = $('#kb-btn');
+const backdrop = $('#backdrop');
+const installDialog = $('.install');
 const colorblindToggle = $('#toggleColorblind');
 const statsModal = $('.stats');
 const modeLabel = $('#mode-label');
@@ -451,6 +457,12 @@ function deleteLetter() {
 
 function handleKeyDown(event) {
 	if (event.ctrlKey || event.metaKey || event.altKey) return;
+	if (event.key === 'Escape' && openModals.size > 0) {
+		closeTopModal();
+		return;
+	}
+	// Letters typed into the hidden phone-keyboard input arrive via its input event.
+	const fromDeviceInput = event.target === deviceInput;
 
 	if (event.key === 'Enter') {
 		if (!inputEnabled) return; // let Enter activate buttons in open dialogs
@@ -462,7 +474,7 @@ function handleKeyDown(event) {
 		if (!inputEnabled) return;
 		event.preventDefault();
 		deleteLetter();
-	} else if (inputEnabled && event.key.length === 1) {
+	} else if (inputEnabled && event.key.length === 1 && !fromDeviceInput) {
 		addLetter(event.key);
 	}
 }
@@ -538,6 +550,7 @@ async function checkRow() {
 		const guess = state.guesses[state.row].join('');
 		if (!dictionary.has(guess)) {
 			showMessage(MESSAGES.notInDictionary);
+			shakeRow(state.row);
 			return;
 		}
 
@@ -569,6 +582,7 @@ function finishGame(won, word) {
 	state.isGameOver = true;
 	state.isGameWon = won;
 	inputEnabled = false;
+	blurDeviceInput();
 	game.classList.add('disabled-div');
 	control.style.pointerEvents = 'auto';
 	backgroundMusic.pause();
@@ -600,6 +614,7 @@ function finishGame(won, word) {
 function createResultDiv(won, word, row) {
 	const div = document.createElement('div');
 	div.classList.add('winner');
+	if (!won) div.classList.add('lost');
 
 	const header = document.createElement('h3');
 	const bold = (text) => {
@@ -639,6 +654,7 @@ function showEndButtons() {
 
 	control.append(again, meaning);
 	control.style.pointerEvents = 'auto';
+	game.classList.add('is-over'); // end buttons replace the input controls
 }
 
 function seeMeaning() {
@@ -674,6 +690,7 @@ function clearBoard() {
 	});
 	document.querySelectorAll('.winner').forEach((el) => el.remove());
 	control.replaceChildren();
+	game.classList.remove('is-over');
 }
 
 function updateModeLabel() {
@@ -759,6 +776,7 @@ function newGame({ fromLevelChange = false, silent = false } = {}) {
 
 	body.classList.remove('disabled-div');
 	inputEnabled = true;
+	focusDeviceInput();
 
 	if (fromLevelChange) return;
 
@@ -781,18 +799,29 @@ function showMessage(text, duration = 2000) {
 	clearTimeout(messageTimer);
 	const p = document.createElement('p');
 	p.textContent = text;
-	p.style.color = 'white';
 	messageDisplay.replaceChildren(p);
 	messageTimer = setTimeout(() => messageDisplay.replaceChildren(), duration);
+}
+
+function shakeRow(row) {
+	const rowElement = document.getElementById('guessRow' + row);
+	rowElement.classList.remove('vibrate');
+	void rowElement.offsetWidth; // restart the animation
+	rowElement.classList.add('vibrate');
+	setTimeout(() => rowElement.classList.remove('vibrate'), 400);
 }
 
 /* ------------------------------------------------------------------ *
  * Dialogs
  * ------------------------------------------------------------------ */
 
+const openModals = new Set();
+let pendingInstallPrompt = false;
+
 function lockGame() {
 	inputEnabled = false;
 	body.classList.add('disabled-div');
+	blurDeviceInput();
 }
 
 function unlockGame() {
@@ -802,53 +831,59 @@ function unlockGame() {
 
 function openModal(el) {
 	haptic();
+	closeDropdown();
 	lockGame();
+	openModals.add(el);
+	backdrop.classList.add('show');
 	el.style.display = 'block';
-	el.style.pointerEvents = 'auto';
 	el.classList.remove('out');
 	el.classList.add('in');
 }
 
 function closeModal(el) {
+	if (!openModals.has(el)) return;
 	haptic();
+	openModals.delete(el);
 	el.classList.remove('in');
 	el.classList.add('out');
-	el.style.pointerEvents = 'none';
 	setTimeout(() => {
-		if (!el.classList.contains('in')) el.style.display = 'none';
-	}, 500);
-	unlockGame();
+		if (!el.classList.contains('in')) {
+			el.style.display = 'none';
+			el.classList.remove('out');
+		}
+	}, 300);
+	if (openModals.size === 0) {
+		backdrop.classList.remove('show');
+		unlockGame();
+		focusDeviceInput();
+		if (pendingInstallPrompt) setTimeout(maybePromptInstall, 700);
+	}
+}
+
+function closeTopModal() {
+	const top = [...openModals].pop();
+	if (!top) return;
+	if (top === popup) hidePopup();
+	else if (top === statsModal) hideStats();
+	else if (top === installDialog) dismissInstall();
+	else closeModal(top);
 }
 
 const showAbout = () => openModal(about);
 const hideAbout = () => closeModal(about);
 const showLevel = () => openModal(level);
 const hideLevel = () => closeModal(level);
-
-function showPopup() {
-	haptic();
-	lockGame();
-	popup.style.display = 'block';
-	popup.classList.remove('hide');
-	setTimeout(() => popup.classList.add('show'), 100);
-}
+const showPopup = () => openModal(popup);
 
 function hidePopup() {
 	store.set('firstTimePlayer', 'true');
 	animateLogo();
 	sounds.again();
 	setTimeout(playBackgroundMusic, 1000);
-	haptic();
-	popup.classList.add('hide');
-	setTimeout(() => {
-		popup.style.display = 'none';
-		popup.classList.remove('show');
-	}, 500);
-	unlockGame();
+	closeModal(popup);
 }
 
 function showTip() {
-	haptic();
 	if (state.row >= HINT_FROM_ROW && secretWord) {
 		sounds.tip();
 		if (!state.isGameOver) {
@@ -856,21 +891,140 @@ function showTip() {
 			saveDailyProgress();
 		}
 		const revealed = Math.min(state.row - 1, WORD_LENGTH);
-		const letters = [...secretWord];
-		tipText.textContent = letters.slice(0, revealed).join('') + '*'.repeat(WORD_LENGTH - revealed);
+		const tiles = [...secretWord].map((letter, index) => {
+			const tile = document.createElement('div');
+			tile.className = 'hint-tile';
+			if (index < revealed) {
+				tile.textContent = letterToLabel(letter);
+				tile.classList.add('shown');
+			}
+			return tile;
+		});
+		const row = document.createElement('div');
+		row.className = 'hint-tiles';
+		row.append(...tiles);
+		tipText.replaceChildren(row);
 	} else {
 		sounds.noTip();
 		tipText.textContent = MESSAGES.noTipYet;
 	}
-	lockGame();
-	tip.style.display = 'block';
-	tip.style.pointerEvents = 'auto';
+	openModal(tip);
 }
 
-function hideTip() {
-	haptic();
-	tip.style.display = 'none';
-	unlockGame();
+const hideTip = () => closeModal(tip);
+
+/* ------------------------------------------------------------------ *
+ * Phone keyboard: a transparent input over the board opens the
+ * device's own keyboard (including Kurdish layouts).
+ * ------------------------------------------------------------------ */
+
+let deviceKeyboard = false;
+
+function resetDeviceInput() {
+	deviceInput.value = DEVICE_SENTINEL;
+	try {
+		deviceInput.setSelectionRange(DEVICE_SENTINEL.length, DEVICE_SENTINEL.length);
+	} catch { /* not focusable yet */ }
+}
+
+function focusDeviceInput() {
+	if (!deviceKeyboard || state.isGameOver || openModals.size > 0) return;
+	resetDeviceInput();
+	deviceInput.focus({ preventScroll: true });
+}
+
+function blurDeviceInput() {
+	if (document.activeElement === deviceInput) deviceInput.blur();
+}
+
+function setDeviceKeyboard(on, { focus = true } = {}) {
+	deviceKeyboard = on;
+	store.set('deviceKeyboard', on);
+	body.classList.toggle('device-kb', on);
+	kbButton.setAttribute('aria-pressed', String(on));
+	if (on) {
+		resetDeviceInput();
+		if (focus) focusDeviceInput();
+	} else {
+		blurDeviceInput();
+	}
+}
+
+function processDeviceInput() {
+	const value = deviceInput.value;
+	if (inputEnabled) {
+		if (value.startsWith(DEVICE_SENTINEL)) {
+			[...value.slice(DEVICE_SENTINEL.length)].forEach(addLetter);
+		} else {
+			deleteLetter(); // the sentinel was deleted: Backspace
+			[...value].forEach(addLetter);
+		}
+	}
+	resetDeviceInput();
+}
+
+/* ------------------------------------------------------------------ *
+ * Install as an app (PWA)
+ * ------------------------------------------------------------------ */
+
+let deferredInstall = null;
+
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches
+	|| window.matchMedia('(display-mode: fullscreen)').matches
+	|| navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent)
+	|| (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const canInstall = () => !isStandalone() && (deferredInstall !== null || isIOS());
+
+function installState() {
+	try {
+		return JSON.parse(store.get('installPrompt')) || {};
+	} catch {
+		return {};
+	}
+}
+
+function shouldAutoPromptInstall() {
+	const saved = installState();
+	if (saved.installed) return false;
+	return !saved.dismissedAt || Date.now() - saved.dismissedAt > INSTALL_REMIND_MS;
+}
+
+function updateInstallMenu() {
+	$('#menu-install').hidden = !canInstall();
+}
+
+function maybePromptInstall() {
+	if (!canInstall() || !shouldAutoPromptInstall()) return;
+	if (openModals.size > 0) {
+		pendingInstallPrompt = true; // ask once the current dialog closes
+		return;
+	}
+	pendingInstallPrompt = false;
+	showInstallPrompt();
+}
+
+function showInstallPrompt(mode = deferredInstall ? 'native' : 'ios') {
+	installDialog.dataset.mode = mode;
+	openModal(installDialog);
+}
+
+function dismissInstall() {
+	store.set('installPrompt', JSON.stringify({ dismissedAt: Date.now() }));
+	closeModal(installDialog);
+}
+
+async function acceptInstall() {
+	const promptEvent = deferredInstall;
+	closeModal(installDialog);
+	if (!promptEvent) return;
+	deferredInstall = null;
+	promptEvent.prompt();
+	try {
+		const { outcome } = await promptEvent.userChoice;
+		store.set('installPrompt', JSON.stringify(outcome === 'accepted' ? { installed: true } : { dismissedAt: Date.now() }));
+	} catch { /* ignore */ }
+	updateInstallMenu();
 }
 
 /* ------------------------------------------------------------------ *
@@ -1009,6 +1163,7 @@ function initializeSettings() {
 
 	applySfxSettings();
 	body.classList.toggle('colorblind', colorblindToggle.checked);
+	setDeviceKeyboard(store.get('deviceKeyboard') === 'true', { focus: false });
 }
 
 /* ------------------------------------------------------------------ *
@@ -1031,6 +1186,37 @@ function bindEvents() {
 	$('#menu-level').addEventListener('click', () => { closeDropdown(); showLevel(); });
 	$('#menu-daily').addEventListener('click', () => { sounds.button(); startDaily(); });
 	$('#menu-stats').addEventListener('click', showStats);
+	$('#stats-btn').addEventListener('click', showStats);
+	$('#menu-install').addEventListener('click', () => showInstallPrompt());
+	$('#install-accept').addEventListener('click', acceptInstall);
+	$('#install-later').addEventListener('click', dismissInstall);
+	$('#install-close').addEventListener('click', dismissInstall);
+	$('#install-ok').addEventListener('click', dismissInstall);
+	backdrop.addEventListener('click', closeTopModal);
+
+	window.addEventListener('beforeinstallprompt', (event) => {
+		event.preventDefault();
+		deferredInstall = event;
+		updateInstallMenu();
+		maybePromptInstall();
+	});
+	window.addEventListener('appinstalled', () => {
+		deferredInstall = null;
+		store.set('installPrompt', JSON.stringify({ installed: true }));
+		updateInstallMenu();
+		closeModal(installDialog);
+	});
+
+	kbButton.addEventListener('click', () => {
+		sounds.click();
+		setDeviceKeyboard(!deviceKeyboard);
+	});
+	deviceInput.addEventListener('input', (event) => {
+		if (!event.isComposing) processDeviceInput();
+	});
+	deviceInput.addEventListener('compositionend', processDeviceInput);
+	deviceInput.addEventListener('focus', () => body.classList.add('typing'));
+	deviceInput.addEventListener('blur', () => body.classList.remove('typing'));
 	$('#stats-close').addEventListener('click', hideStats);
 	$('#share-btn').addEventListener('click', shareResult);
 
@@ -1062,14 +1248,6 @@ function bindEvents() {
 		store.set(sfxToggle.id, sfxToggle.checked);
 		applySfxSettings();
 		sounds.click();
-	});
-
-	keyboardToggle.addEventListener('change', () => {
-		sounds.click();
-		haptic();
-		const visible = keyboardToggle.checked;
-		keyboard.style.display = visible ? 'grid' : 'none';
-		keyboard.style.pointerEvents = visible ? 'auto' : 'none';
 	});
 
 	ratingInputs.forEach((input) => {
@@ -1117,6 +1295,9 @@ function init() {
 		unlockGame();
 		startMusicOnFirstInteraction();
 	}
+
+	updateInstallMenu();
+	if (isIOS()) setTimeout(maybePromptInstall, 1500); // iOS has no install event
 
 	if ('serviceWorker' in navigator && location.protocol === 'https:') {
 		navigator.serviceWorker.register('sw.js').catch((error) => console.warn('Service worker:', error));

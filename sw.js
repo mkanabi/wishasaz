@@ -1,6 +1,6 @@
 // Offline support for Wishasaz.
 // Bump CACHE_VERSION whenever the list of core files changes.
-const CACHE_VERSION = 'wishasaz-v2';
+const CACHE_VERSION = 'wishasaz-v3';
 
 const CORE_FILES = [
 	'./',
@@ -10,12 +10,14 @@ const CORE_FILES = [
 	'manifest.json',
 	'fonts/ir_b.woff',
 	'img/logo.webp',
+	'img/logo-static.webp',
 	'img/tit.png',
 	'img/1.png',
 	'img/2.png',
 	'img/3.png',
 	'img/icons/icon-192.png',
 	'img/icons/icon-512.png',
+	'img/icons/apple-touch-icon.png',
 	'dic/1.txt',
 	'dic/2.txt',
 	'dic/3.txt',
